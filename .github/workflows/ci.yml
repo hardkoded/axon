@@ -1,0 +1,21 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - run: dotnet format src/Axon/Axon.csproj --verify-no-changes
+      - run: ./build.sh
+      - name: Load the addon
+        run: node -e "const axon = require('./dist/axon.darwin-' + process.arch + '.node'); console.log(Object.keys(axon), axon.inputId())"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axon-darwin
+          path: dist/
