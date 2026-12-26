@@ -41,7 +41,18 @@ Security, Accessibility.
 ## Skill for AI agents
 
 [`skills/axon/SKILL.md`](skills/axon/SKILL.md) teaches an agent when and how to use the command line tool, so it can
-read Mac apps without a screenshot. To add it to Claude Code:
+read Mac apps without a screenshot.
+
+The quickest way to add it is to ask your agent. Paste this prompt:
+
+```text
+Install the axon skill. Download
+https://raw.githubusercontent.com/hardkoded/axon/main/skills/axon/SKILL.md
+and save it in your skills folder as axon/SKILL.md (for Claude Code: ~/.claude/skills/axon/SKILL.md).
+Then read it, follow its "Before the first use" steps, and tell me which apps you can see with `axon apps`.
+```
+
+Or add it to Claude Code yourself:
 
 ```sh
 mkdir -p ~/.claude/skills/axon
