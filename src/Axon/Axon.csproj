@@ -4,7 +4,6 @@
     <OutputType>Library</OutputType>
     <AssemblyName>axon</AssemblyName>
     <RootNamespace>Axon</RootNamespace>
-    <Version>0.1.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

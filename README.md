@@ -1,14 +1,62 @@
 # Axon
 
-A macOS desktop automation driver written in .NET and compiled ahead of time to a native Node.js addon. It reads an
-app's windows and accessibility tree through the macOS accessibility API.
+A macOS desktop automation driver written in .NET and compiled ahead of time to native code. It reads an app's
+windows and accessibility tree through the macOS accessibility API. It ships as a command line tool, as a skill that
+teaches an AI agent to use that tool, and as a Node.js addon. None of them needs .NET installed.
 
-Axon is a port of part of the Rust desktop driver of [e2e](https://github.com/e2e-inc/e2e). It exports the same
-function names and returns the same answers, so the two can be compared call for call.
+## Command line tool
 
-## Status
+```sh
+curl -fsSL https://raw.githubusercontent.com/hardkoded/axon/main/install.sh | sh
+```
 
-Version 0.1.0 ports the read side of the driver. Six of the Rust driver's 26 functions exist:
+This installs `axon` to `~/.local/bin` after checking the download against the release's checksum. You can also
+download `axon-darwin-arm64` (Apple silicon) or `axon-darwin-x64` (Intel) from the
+[releases](https://github.com/hardkoded/axon/releases) yourself. It needs macOS 14 or later and nothing else.
+
+```sh
+axon status                        # whether this process may read other apps
+axon apps                          # running apps that have windows
+axon windows Finder                # the windows of an app
+axon snapshot Finder               # the accessibility tree of its focused window
+axon snapshot Finder --interactive --bounds
+```
+
+An app is named by its process id or its name, whole or in part. A snapshot prints one node a line:
+
+```
+window "Form" id 4721
+window "Form" @120,80 640x480
+  group
+    textfield "Name" = "Ada" [focused] @140,120 300x22
+    button "Save" [disabled] #save-button @140,200 80x24
+```
+
+Add `--json` to any command for the full answer as JSON. `axon --help` lists every option. A failure prints
+`axon: CODE: message` to standard error and exits 1.
+
+The app that runs `axon` (your terminal, editor or agent) needs Accessibility permission: System Settings, Privacy &
+Security, Accessibility.
+
+## Skill for AI agents
+
+[`skills/axon/SKILL.md`](skills/axon/SKILL.md) teaches an agent when and how to use the command line tool, so it can
+read Mac apps without a screenshot. To add it to Claude Code:
+
+```sh
+mkdir -p ~/.claude/skills/axon
+curl -fsSL https://raw.githubusercontent.com/hardkoded/axon/main/skills/axon/SKILL.md -o ~/.claude/skills/axon/SKILL.md
+```
+
+Other agents that read skills in this format take the same file. The skill installs the tool on first use, after
+the user agrees.
+
+## Node.js addon
+
+Axon is a port of part of the Rust desktop driver of [e2e](https://github.com/e2e-inc/e2e). The addon exports the
+same function names and returns the same answers, so the two can be compared call for call.
+
+It ports the read side of the driver. Six of the Rust driver's 26 functions exist:
 
 | Function | What it does |
 | --- | --- |
@@ -20,8 +68,6 @@ Version 0.1.0 ports the read side of the driver. Six of the Rust driver's 26 fun
 | `forgetProcess(pid)` | Drops the element references kept for a process |
 
 Actions, typing, key presses, launching apps, menus, the clipboard, status items and screenshots are not ported.
-
-## Install
 
 Download the addon for your Mac from the [releases](https://github.com/hardkoded/axon/releases):
 
@@ -82,7 +128,7 @@ E2E_REPO=/path/to/e2e node bench/compare.cjs --runs 300
 Needs the .NET 11 SDK and Xcode command line tools.
 
 ```sh
-./build.sh          # both architectures, into dist/
+./build.sh          # the tool and the addon for both architectures, into dist/
 ./build.sh arm64    # one
 ```
 

@@ -12,9 +12,16 @@ jobs:
         with:
           dotnet-version: 11.0.x
       - run: dotnet format src/Axon/Axon.csproj --verify-no-changes
+      - run: dotnet format src/Axon.Cli/Axon.Cli.csproj --verify-no-changes
       - run: ./build.sh
       - name: Load the addon
         run: node -e "const axon = require('./dist/axon.darwin-' + process.arch + '.node'); console.log(Object.keys(axon), axon.inputId())"
+      - name: Run the command line tool
+        run: |
+          arch=$(uname -m | sed s/x86_64/x64/)
+          ./dist/axon-darwin-$arch --version
+          ./dist/axon-darwin-$arch status
+          ./dist/axon-darwin-$arch apps --json
       - uses: actions/upload-artifact@v4
         with:
           name: axon-darwin
