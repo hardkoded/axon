@@ -263,6 +263,28 @@ internal static class Snapshot
     }
 
     /// <summary>
+    /// The text of the element that labels another (<c>AXTitleUIElement</c>). Fails with <see cref="Ax.CannotComplete"/>
+    /// for a read the app did not answer in time: a name it may have had.
+    /// </summary>
+    public static int LabelOf(Element element, out string? label)
+    {
+        label = null;
+        var error = element.Attributes(["AXValue", "AXTitle"], out var values);
+        if (error == Ax.CannotComplete) return error;
+        if (error != Ax.Success) return Ax.Success;
+        foreach (var value in values)
+        {
+            if (Label(value.AsText) is { } text)
+            {
+                label = text;
+                break;
+            }
+        }
+
+        return Ax.Success;
+    }
+
+    /// <summary>
     /// Where an element is now, by the test the snapshot reads <c>offscreen</c> with: its frame against the window and
     /// every scroll area it is in, up to a menu or popover. Fails when the app did not answer in time, or with
     /// <see cref="Ax.InvalidElement"/> when the element or an ancestor is gone.
