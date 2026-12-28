@@ -1,7 +1,7 @@
 # Axon
 
 A macOS desktop automation driver written in .NET and compiled ahead of time to native code. It reads an app's
-windows and accessibility tree through the macOS accessibility API. It ships as a command line tool, as a skill that
+windows and accessibility tree, and clicks, types and drives its menus, through the macOS accessibility API. It ships as a command line tool, as a skill that
 teaches an AI agent to use that tool, and as a Node.js addon. None of them needs .NET installed.
 
 ## Command line tool
@@ -67,18 +67,17 @@ the user agrees.
 Axon is a port of part of the Rust desktop driver of [e2e](https://github.com/e2e-inc/e2e). The addon exports the
 same function names and returns the same answers, so the two can be compared call for call.
 
-It ports the read side of the driver. Six of the Rust driver's 26 functions exist:
+It ports the whole macOS driver: all 26 functions, under the same names.
 
-| Function | What it does |
+| Area | Functions |
 | --- | --- |
-| `status()` | Whether this process has Accessibility and Screen Recording permission |
-| `listWindows(pid)` | The windows of a process |
-| `snapshot(request)` | The accessibility tree of one window |
-| `inputId()` | An id for a run of input |
-| `cancelInput(id)` | Cancels that run |
-| `forgetProcess(pid)` | Drops the element references kept for a process |
+| Reading | `status`, `listWindows`, `snapshot`, `statusItems`, `menuBar`, `menuLevel`, `screenshot`, `screenLocked` |
+| Acting | `act` (click, focus, check, select, scroll, set a value and more), `typeText`, `press`, `pointer`, `menuClick`, `focusWindow`, `closeWindow` |
+| Apps and processes | `launch`, `reopen`, `runningCopies`, `inDock`, `processStarted`, `processesCarrying`, `forgetProcess` |
+| Input runs | `inputId`, `cancelInput`, `checkCombo`, `releaseClipboard` |
 
-Actions, typing, key presses, launching apps, menus, the clipboard, status items and screenshots are not ported.
+With the addon in place of the Rust one, e2e's desktop testbed suites pass: AppKit (33 tests), SwiftUI (16), menu bar
+(7) and physical input (5). The command line tool still only reads.
 
 Download the addon for your Mac from the [releases](https://github.com/hardkoded/axon/releases):
 
@@ -122,6 +121,9 @@ reading the same window in alternating order. Every answer was identical.
 | SwiftUI board snapshot, 48 nodes | 15.40 ms | 10.64 ms | 1.45x |
 | SwiftUI board snapshot, interactive only | 14.30 ms | 10.79 ms | 1.32x |
 | SwiftUI board `listWindows` | 3.64 ms | 2.88 ms | 1.26x |
+
+The calls that act on an app take the same time from both drivers: a click, a key press or typed text is mostly
+waiting for the app, and a menu read is already under a millisecond. `bench/actions.cjs` times them.
 
 The gain comes from asking the app fewer questions, not from the language: Axon reads a node's children in the same
 request as its attributes, and reads the window's frame, title, role and title-bar buttons in one request. Most of a

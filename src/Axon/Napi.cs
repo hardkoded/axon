@@ -27,6 +27,17 @@ internal readonly struct Deadline(long ticks)
     public static Deadline After(long from, double timeoutMs) =>
         new(from + (long)((ulong)Math.Max(timeoutMs, 0.0) * (double)Stopwatch.Frequency / 1000.0));
 
+    /// <summary>A deadline <paramref name="timeoutMs"/> from now.</summary>
+    public static Deadline In(double timeoutMs) => After(Stopwatch.GetTimestamp(), timeoutMs);
+
+    /// <summary>The one of two deadlines that comes first.</summary>
+    public static Deadline Earlier(Deadline a, Deadline b) => a.Ticks <= b.Ticks ? a : b;
+
+    /// <summary>The deadline that comes <paramref name="milliseconds"/> before this one.</summary>
+    public Deadline Minus(double milliseconds) => new(ticks - (long)(milliseconds * Stopwatch.Frequency / 1000.0));
+
+    private long Ticks => ticks;
+
     public bool Expired => Stopwatch.GetTimestamp() >= ticks;
 
     /// <summary>How long is left, never negative.</summary>
@@ -41,12 +52,20 @@ internal static unsafe partial class Napi
 {
     private const string Host = "node-host";
 
+    /// <summary>How many calls may block at once before a new one waits for a thread.</summary>
+    private const int BlockingThreads = 64;
+
     private static int bound;
 
     /// <summary>Points the Node-API imports at the host, once: Node loads the addon again for every worker thread.</summary>
     internal static void BindToHost()
     {
         if (Interlocked.Exchange(ref bound, 1) != 0) return;
+        // Calls block while they wait on an app (a launch, a typed text, a pressed key), and their deadlines count from
+        // when they were asked. The pool adds a thread only about twice a second once every core has one, so many test
+        // workers waiting at once would hold up the next call; with these threads on hand it starts at once.
+        ThreadPool.GetMinThreads(out var workers, out var completions);
+        ThreadPool.SetMinThreads(Math.Max(workers, BlockingThreads), completions);
         NativeLibrary.SetDllImportResolver(Assembly.GetExecutingAssembly(), static (name, _, _) => name == Host ? NativeLibrary.GetMainProgramHandle() : 0);
     }
 
@@ -88,10 +107,13 @@ internal static unsafe partial class Napi
         public int Pending;
     }
 
-    private sealed class Export(EnvState state, Handler? handler, delegate* managed<nint, nint*, int, nint> direct)
+    private sealed class Export(EnvState state, Handler? handler, delegate* managed<nint, nint*, int, nint> direct, bool bare = false)
     {
         public readonly EnvState State = state;
         public readonly Handler? Handler = handler;
+
+        /// <summary>The call resolves with the handler's value itself, not an envelope.</summary>
+        public readonly bool Bare = bare;
         public readonly delegate* managed<nint, nint*, int, nint> Direct = direct;
     }
 
@@ -126,6 +148,13 @@ internal static unsafe partial class Napi
     /// <summary>Exports a call that runs off the JavaScript thread and resolves with an envelope.</summary>
     internal static void Async(nint env, nint exports, nint state, string name, Handler handler) =>
         Define(env, exports, name, new Export((EnvState)GCHandle.FromIntPtr(state).Target!, handler, null));
+
+    /// <summary>
+    /// Exports a call that runs off the JavaScript thread and resolves with the value the handler writes, with no
+    /// envelope around it, and with <c>null</c> when the handler fails.
+    /// </summary>
+    internal static void AsyncBare(nint env, nint exports, nint state, string name, Handler handler) =>
+        Define(env, exports, name, new Export((EnvState)GCHandle.FromIntPtr(state).Target!, handler, null, bare: true));
 
     /// <summary>Exports a call that answers on the JavaScript thread.</summary>
     internal static void Sync(nint env, nint exports, nint state, string name, delegate* managed<nint, nint*, int, nint> direct) =>
@@ -171,10 +200,11 @@ internal static unsafe partial class Napi
         // terminated worker) closes the function instead of freeing it under the pool thread.
         napi_acquire_threadsafe_function(state.Completions);
         var handler = export.Handler!;
+        var bare = export.Bare;
         ThreadPool.UnsafeQueueUserWorkItem(_ =>
         {
             var output = new ArrayBufferWriter<byte>(4096);
-            Run(handler, arguments.AsMemory(0, (int)length), asked, output);
+            Run(handler, arguments.AsMemory(0, (int)length), asked, bare, output);
             var written = output.WrittenSpan;
             var bytes = ArrayPool<byte>.Shared.Rent(written.Length);
             written.CopyTo(bytes);
@@ -191,8 +221,11 @@ internal static unsafe partial class Napi
         return promise;
     }
 
-    /// <summary>Runs a handler in an autorelease pool and writes its envelope: <c>{ ok, data }</c> or <c>{ ok, error }</c>.</summary>
-    private static void Run(Handler handler, ReadOnlyMemory<byte> arguments, long asked, ArrayBufferWriter<byte> output)
+    /// <summary>
+    /// Runs a handler in an autorelease pool and writes its envelope: <c>{ ok, data }</c> or <c>{ ok, error }</c>. A
+    /// <paramref name="bare"/> call writes the handler's value alone, or <c>null</c> when it failed.
+    /// </summary>
+    private static void Run(Handler handler, ReadOnlyMemory<byte> arguments, long asked, bool bare, ArrayBufferWriter<byte> output)
     {
         Ax.Init();
         var pool = ObjC.objc_autoreleasePoolPush();
@@ -201,11 +234,15 @@ internal static unsafe partial class Napi
         {
             using var document = JsonDocument.Parse(arguments);
             using var writer = new Utf8JsonWriter(output, new JsonWriterOptions { SkipValidation = true });
-            writer.WriteStartObject();
-            writer.WriteBoolean("ok"u8, true);
-            writer.WritePropertyName("data"u8);
+            if (!bare)
+            {
+                writer.WriteStartObject();
+                writer.WriteBoolean("ok"u8, true);
+                writer.WritePropertyName("data"u8);
+            }
+
             handler(new Call(document.RootElement, asked), writer);
-            writer.WriteEndObject();
+            if (!bare) writer.WriteEndObject();
         }
         catch (Failure refused)
         {
@@ -222,6 +259,12 @@ internal static unsafe partial class Napi
 
         if (failure is null) return;
         output.ResetWrittenCount();
+        if (bare)
+        {
+            output.Write("null"u8);
+            return;
+        }
+
         using var errors = new Utf8JsonWriter(output);
         failure.WriteEnvelope(errors);
     }
@@ -273,6 +316,17 @@ internal static unsafe partial class Napi
 
 internal static partial class ObjC
 {
-    [LibraryImport("/usr/lib/libobjc.A.dylib")] internal static partial nint objc_autoreleasePoolPush();
-    [LibraryImport("/usr/lib/libobjc.A.dylib")] internal static partial void objc_autoreleasePoolPop(nint pool);
+    private const string Lib = "/usr/lib/libobjc.A.dylib";
+
+    [LibraryImport(Lib)] internal static partial nint objc_autoreleasePoolPush();
+    [LibraryImport(Lib)] internal static partial void objc_autoreleasePoolPop(nint pool);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] internal static partial nint objc_getClass(string name);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] internal static partial nint sel_registerName(string name);
+
+    // objc_msgSend has no signature of its own: each import below is the one of the methods it is used for.
+    [LibraryImport(Lib, EntryPoint = "objc_msgSend")] internal static partial nint Send(nint receiver, nint selector);
+    [LibraryImport(Lib, EntryPoint = "objc_msgSend")] internal static partial nint Send(nint receiver, nint selector, nint argument);
+    [LibraryImport(Lib, EntryPoint = "objc_msgSend")] internal static partial nint Send(nint receiver, nint selector, int argument);
+    [LibraryImport(Lib, EntryPoint = "objc_msgSend")] internal static partial byte SendBool(nint receiver, nint selector);
+    [LibraryImport(Lib, EntryPoint = "objc_msgSend")] internal static partial int SendInt(nint receiver, nint selector);
 }

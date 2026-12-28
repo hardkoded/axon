@@ -10,9 +10,6 @@ namespace Axon;
 /// </summary>
 internal static unsafe partial class Module
 {
-    [LibraryImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
-    private static partial byte CGPreflightScreenCaptureAccess();
-
     [UnmanagedCallersOnly(EntryPoint = "napi_register_module_v1")]
     private static nint Register(nint env, nint exports)
     {
@@ -28,6 +25,12 @@ internal static unsafe partial class Module
         }
         Napi.Async(env, exports, state, "listWindows", ListWindows);
         Napi.Async(env, exports, state, "snapshot", TakeSnapshot);
+        RegisterSystem(env, exports, state);
+        RegisterLaunch(env, exports, state);
+        RegisterInput(env, exports, state);
+        RegisterActions(env, exports, state);
+        RegisterStatusItems(env, exports, state);
+        RegisterMenu(env, exports, state);
         return exports;
     }
 
@@ -36,7 +39,7 @@ internal static unsafe partial class Module
         Ax.Init();
         Napi.napi_create_object(env, out var result);
         Napi.Set(env, result, "accessibility\0"u8, Napi.Boolean(env, Ax.Trusted));
-        Napi.Set(env, result, "screenRecording\0"u8, Napi.Boolean(env, CGPreflightScreenCaptureAccess() != 0));
+        Napi.Set(env, result, "screenRecording\0"u8, Napi.Boolean(env, Machine.ScreenRecording));
         return result;
     }
 
@@ -62,10 +65,17 @@ internal static unsafe partial class Module
         return result;
     }
 
-    internal static uint WindowId(string? id) =>
-        uint.TryParse(id, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var window)
+    /// <summary>
+    /// A window's id from the text the JavaScript side holds it as: decimal digits, with one <c>+</c> before them
+    /// allowed (what Rust's <c>u32</c> parse takes), and nothing else.
+    /// </summary>
+    internal static uint WindowId(string? id)
+    {
+        var digits = id is { Length: > 1 } && id[0] == '+' ? id.AsSpan(1) : id.AsSpan();
+        return uint.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var window)
             ? window
             : throw Failure.Refused(Codes.WindowNotFound, $"\"{id}\" is not a window id");
+    }
 
     private static void ListWindows(in Call call, Utf8JsonWriter data)
     {
@@ -86,7 +96,7 @@ internal static unsafe partial class Module
                 options.GetProperty("interactive"u8).GetBoolean(),
                 options.GetProperty("offscreenItems"u8).GetBoolean(),
                 Deadline.After(asked, options.GetProperty("timeoutMs"u8).GetDouble())),
-            options.GetProperty("windowId"u8).GetString()));
+            Text(options.GetProperty("windowId"u8))));
         Snapshot.Take(request, WindowId(window)).Write(data);
     }
 
