@@ -86,7 +86,7 @@ internal static partial class Program
     private static (int Pid, uint Window) Window(Arguments arguments)
     {
         var pid = Apps.Resolve(arguments.Operand(0, "an app"));
-        return (pid, Module.WindowId(arguments.Option("--window") ?? Front(pid)));
+        return (pid, Windows.ParseId(arguments.Option("--window") ?? Front(pid)));
     }
 
     /// <summary>Takes this run's snapshot of the window and finds the element <paramref name="target"/> names in it.</summary>
@@ -169,7 +169,7 @@ internal static partial class Program
     {
         var deadline = Budget(arguments);
         var (pid, window) = Window(arguments);
-        if (!Windows.List(pid).Exists(listed => Module.WindowId(listed.Id) == window))
+        if (!Windows.List(pid).Exists(listed => Windows.ParseId(listed.Id) == window))
         {
             throw Failure.Refused(Codes.WindowNotFound, $"the app has no window {window}; run `axon windows` for its windows");
         }

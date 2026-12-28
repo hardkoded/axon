@@ -80,7 +80,7 @@ internal static unsafe partial class Module
             options.GetProperty("physical"u8).GetBoolean(),
             Optional(options, "inputId"u8)?.GetUInt32(),
             Deadline.After(asked, options.GetProperty("timeoutMs"u8).GetDouble())));
-        Actions.TypeWindow(pid, WindowId(windowId), text, physical, inputId, deadline);
+        Actions.TypeWindow(pid, Windows.ParseId(windowId), text, physical, inputId, deadline);
         Empty(data);
     }
 
@@ -107,7 +107,7 @@ internal static unsafe partial class Module
             Optional(options, "inputId"u8)?.GetUInt32(),
             Optional(options, "clipboardHolder"u8)?.GetUInt32(),
             Deadline.After(asked, options.GetProperty("timeoutMs"u8).GetDouble())));
-        var window = WindowId(windowId);
+        var window = Windows.ParseId(windowId);
         var edits = backgroundEdits == true ? new BackgroundEdits(true, paste) : BackgroundEdits.Off;
         string? Send(Action beforeSend) => Actions.Press(pid, window, combo, physical, focusedRef, edits, inputId, deadline, beforeSend);
         var copied = clipboardHolder is { } holder && WritesClipboard(combo)
@@ -160,7 +160,7 @@ internal static unsafe partial class Module
     private static void FocusWindow(in Call call, Utf8JsonWriter data)
     {
         var (pid, windowId, inputId, deadline) = WindowArguments(call);
-        Actions.FocusWindow(pid, WindowId(windowId), inputId, deadline);
+        Actions.FocusWindow(pid, Windows.ParseId(windowId), inputId, deadline);
         Empty(data);
     }
 
@@ -168,7 +168,7 @@ internal static unsafe partial class Module
     private static void CloseWindow(in Call call, Utf8JsonWriter data)
     {
         var (pid, windowId, inputId, deadline) = WindowArguments(call);
-        Actions.CloseWindow(pid, WindowId(windowId), inputId, deadline);
+        Actions.CloseWindow(pid, Windows.ParseId(windowId), inputId, deadline);
         Empty(data);
     }
 
@@ -201,7 +201,7 @@ internal static unsafe partial class Module
         if (target is { } given)
         {
             var sheet = !given.Sheet ? Sheet.None : given.SheetId is { } key ? Sheet.Named(key) : Sheet.Unnamed;
-            point = new PointTarget(given.Pid, WindowId(given.WindowId), sheet, given.Content);
+            point = new PointTarget(given.Pid, Windows.ParseId(given.WindowId), sheet, given.Content);
         }
 
         Actions.PointerAt(x, y, kind, inputId, deadline, point);

@@ -19,7 +19,7 @@ internal static class Diagnostics
     /// </summary>
     public static void AttributeCosts(in Call call, Utf8JsonWriter data)
     {
-        var (pid, window, rounds) = (call.Arg(0).GetInt32(), Module.WindowId(call.Arg(1).GetString()), call.Arg(2).GetInt32());
+        var (pid, window, rounds) = (call.Arg(0).GetInt32(), Windows.ParseId(call.Arg(1).GetString()), call.Arg(2).GetInt32());
         var elements = new List<Element>();
         Collect(Windows.Find(pid, window), elements, 0);
         data.WriteStartObject();

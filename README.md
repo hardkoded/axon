@@ -2,8 +2,8 @@
 
 A macOS desktop automation driver written in .NET and compiled ahead of time to native code. It reads an app's
 windows and accessibility tree, and clicks, types and drives its menus, through the macOS accessibility API. It
-ships as a command line tool, as a skill that teaches an AI agent to use that tool, and as a Node.js addon. None of
-them needs .NET installed.
+ships as a command line tool, as a skill that teaches an AI agent to use that tool, as a Node.js addon, and as a
+.NET library. Only the library needs .NET installed.
 
 ## Command line tool
 
@@ -131,6 +131,42 @@ const tree = await axon.snapshot({
 Asynchronous calls resolve with `{ ok: true, data }` or `{ ok: false, error: { code, message, disposition } }`. The
 process that loads Axon needs Accessibility permission (System Settings, Privacy & Security, Accessibility).
 
+## .NET library
+
+```sh
+dotnet add package Hardkoded.Axon
+```
+
+[`Hardkoded.Axon`](https://www.nuget.org/packages/Hardkoded.Axon) is the same driver as a .NET library, for .NET 10
+and .NET 11. It calls macOS directly from your process, with no native file to ship. `MacDriver` has one method for
+each function of the addon, with typed requests and answers.
+
+```csharp
+using Hardkoded.Axon;
+
+var driver = new MacDriver();
+Console.WriteLine(driver.Status()); // DriverStatus { Accessibility = True, ScreenRecording = True }
+
+var windows = await driver.ListWindowsAsync(pid);
+if (!windows.Ok) throw new InvalidOperationException(windows.Error!.Message);
+
+var snapshot = await driver.SnapshotAsync(new SnapshotRequest(
+    pid, windows.Data![0].Id, MaxDepth: 64, Interactive: false, OffscreenItems: false, TimeoutMs: 30_000));
+
+// Act on an element by the ref the snapshot gave it.
+var field = snapshot.Data!.Tree.Children!.First(node => node.Role == "textfield");
+var set = await driver.ActAsync(new ActRequest { Ref = field.RefId!, Action = "setValue", Value = "Ada", TimeoutMs = 10_000 });
+if (!set.Ok) Console.WriteLine($"{set.Error!.Code}: {set.Error.Message}");
+```
+
+Asynchronous calls answer an `Envelope<T>`: `Ok` with `Data`, or an `Error` with a code, a message and whether the
+call reached the app. They do not throw when the driver fails. Each call runs on its own thread, and its `TimeoutMs`
+counts from when you called it.
+
+It needs macOS 14 or later: creating a `MacDriver` on another system throws `PlatformNotSupportedException`. The
+app that runs it needs Accessibility permission, and Screen Recording for screenshots: System Settings, Privacy &
+Security. The package builds on any system, so a project that also targets Windows or Linux can reference it.
+
 ## Speed
 
 Measured against the Rust driver on the e2e desktop testbed apps, 300 runs each, both drivers in one Node process
@@ -166,6 +202,15 @@ Needs the .NET 11 SDK and Xcode command line tools.
 ./build.sh          # the tool and the addon for both architectures, into dist/
 ./build.sh arm64    # one
 ```
+
+The .NET library also needs the .NET 10 SDK, and builds on any system:
+
+```sh
+dotnet pack src/Hardkoded.Axon/Hardkoded.Axon.csproj -c Release -o artifacts
+```
+
+`tests/Hardkoded.Axon.Smoke` runs the library against the SignInForm app of e2e's desktop testbed. Give it the path of
+the app bundle and a folder for its output.
 
 ## Settings
 

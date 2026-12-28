@@ -1,0 +1,37 @@
+name: Publish
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+  workflow_dispatch:
+jobs:
+  nuget:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Check that the version matches the tag
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+          [ -n "$version" ] || { echo "::error::Directory.Build.props has no version"; exit 1; }
+          echo "Directory.Build.props says $version"
+          # Only a version tag publishes: a run started by hand from a branch would publish code no one tagged.
+          if [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::$GITHUB_REF_TYPE $GITHUB_REF_NAME is not the tag v$version of the version in Directory.Build.props"
+            exit 1
+          fi
+      - run: dotnet pack src/Hardkoded.Axon/Hardkoded.Axon.csproj -c Release -o artifacts --nologo
+      - name: Log in to NuGet
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: kblok
+      - run: dotnet nuget push "artifacts/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key ${{ steps.login.outputs.NUGET_API_KEY }}

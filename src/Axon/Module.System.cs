@@ -48,7 +48,7 @@ internal static unsafe partial class Module
             Text(options.GetProperty("windowId"u8)),
             Text(options.GetProperty("path"u8)),
             Deadline.After(asked, options.GetProperty("timeoutMs"u8).GetDouble())));
-        var scale = Machine.Screenshot(WindowId(window), path, deadline);
+        var scale = Machine.Screenshot(Windows.ParseId(window), path, deadline);
         data.WriteStartObject();
         data.WriteNumber("scale_factor"u8, scale);
         data.WriteEndObject();

@@ -242,7 +242,7 @@ internal static partial class Program
         var pid = Apps.Resolve(arguments.Operand(0, "an app"));
         window ??= Front(pid);
         var request = new SnapshotRequest(pid, depth, interactive, offscreen, Deadline.After(asked, timeout));
-        var snapshot = Snapshot.Take(request, Module.WindowId(window));
+        var snapshot = Snapshot.Take(request, Windows.ParseId(window));
         if (json) Json(output, snapshot.Write);
         else output.Append(Outline.Of(snapshot, bounds));
     }

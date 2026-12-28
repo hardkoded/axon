@@ -65,18 +65,6 @@ internal static unsafe partial class Module
         return result;
     }
 
-    /// <summary>
-    /// A window's id from the text the JavaScript side holds it as: decimal digits, with one <c>+</c> before them
-    /// allowed (what Rust's <c>u32</c> parse takes), and nothing else.
-    /// </summary>
-    internal static uint WindowId(string? id)
-    {
-        var digits = id is { Length: > 1 } && id[0] == '+' ? id.AsSpan(1) : id.AsSpan();
-        return uint.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var window)
-            ? window
-            : throw Failure.Refused(Codes.WindowNotFound, $"\"{id}\" is not a window id");
-    }
-
     private static void ListWindows(in Call call, Utf8JsonWriter data)
     {
         var pid = Arguments(call.Arg(0), static pid => pid.GetInt32());
@@ -97,7 +85,7 @@ internal static unsafe partial class Module
                 options.GetProperty("offscreenItems"u8).GetBoolean(),
                 Deadline.After(asked, options.GetProperty("timeoutMs"u8).GetDouble())),
             Text(options.GetProperty("windowId"u8))));
-        Snapshot.Take(request, WindowId(window)).Write(data);
+        Snapshot.Take(request, Windows.ParseId(window)).Write(data);
     }
 
     /// <summary>Reads a call's arguments; one that is missing or of the wrong type refuses the call before anything is sent.</summary>

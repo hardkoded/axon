@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs the axon command line tool for this Mac from the latest GitHub release, after checking its checksum.
-# Set AXON_VERSION to install another release (v0.4.0) and AXON_BIN to choose the folder (default: ~/.local/bin).
+# Set AXON_VERSION to install another release (v0.5.0) and AXON_BIN to choose the folder (default: ~/.local/bin).
 set -eu
 [ "$(uname -s)" = Darwin ] || { echo "axon runs on macOS only" >&2; exit 1; }
 case "$(uname -m)" in
