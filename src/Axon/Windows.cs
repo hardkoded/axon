@@ -93,6 +93,18 @@ internal static unsafe partial class Windows
     /// <summary>One entry of the window server's list.</summary>
     internal readonly record struct ServerWindow(uint Id, int Pid, long Layer, Rect? Bounds, bool Onscreen, string? Title);
 
+    /// <summary>
+    /// A window's id from the text the JavaScript side holds it as: decimal digits, with one <c>+</c> before them
+    /// allowed (what Rust's <c>u32</c> parse takes), and nothing else.
+    /// </summary>
+    public static uint ParseId(string? id)
+    {
+        var digits = id is { Length: > 1 } && id[0] == '+' ? id.AsSpan(1) : id.AsSpan();
+        return uint.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var window)
+            ? window
+            : throw Failure.Refused(Codes.WindowNotFound, $"\"{id}\" is not a window id");
+    }
+
     /// <summary>Whether a process with this id exists, this user's or another's.</summary>
     public static bool Alive(int pid)
     {

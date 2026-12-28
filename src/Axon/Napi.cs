@@ -21,29 +21,6 @@ internal readonly struct Call(JsonElement args, long asked)
     public Deadline Deadline(double timeoutMs) => Axon.Deadline.After(Asked, timeoutMs);
 }
 
-/// <summary>A point in time a call must end by.</summary>
-internal readonly struct Deadline(long ticks)
-{
-    public static Deadline After(long from, double timeoutMs) =>
-        new(from + (long)((ulong)Math.Max(timeoutMs, 0.0) * (double)Stopwatch.Frequency / 1000.0));
-
-    /// <summary>A deadline <paramref name="timeoutMs"/> from now.</summary>
-    public static Deadline In(double timeoutMs) => After(Stopwatch.GetTimestamp(), timeoutMs);
-
-    /// <summary>The one of two deadlines that comes first.</summary>
-    public static Deadline Earlier(Deadline a, Deadline b) => a.Ticks <= b.Ticks ? a : b;
-
-    /// <summary>The deadline that comes <paramref name="milliseconds"/> before this one.</summary>
-    public Deadline Minus(double milliseconds) => new(ticks - (long)(milliseconds * Stopwatch.Frequency / 1000.0));
-
-    private long Ticks => ticks;
-
-    public bool Expired => Stopwatch.GetTimestamp() >= ticks;
-
-    /// <summary>How long is left, never negative.</summary>
-    public TimeSpan Left => Expired ? TimeSpan.Zero : Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), ticks);
-}
-
 /// <summary>Writes the <c>data</c> of a call's envelope; throws <see cref="Failure"/> to answer an error.</summary>
 internal delegate void Handler(in Call call, Utf8JsonWriter data);
 
@@ -312,21 +289,4 @@ internal static unsafe partial class Napi
     {
         fixed (byte* pointer = nameWithNul) napi_set_named_property(env, target, pointer, value);
     }
-}
-
-internal static partial class ObjC
-{
-    private const string Lib = "/usr/lib/libobjc.A.dylib";
-
-    [LibraryImport(Lib)] internal static partial nint objc_autoreleasePoolPush();
-    [LibraryImport(Lib)] internal static partial void objc_autoreleasePoolPop(nint pool);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] internal static partial nint objc_getClass(string name);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] internal static partial nint sel_registerName(string name);
-
-    // objc_msgSend has no signature of its own: each import below is the one of the methods it is used for.
-    [LibraryImport(Lib, EntryPoint = "objc_msgSend")] internal static partial nint Send(nint receiver, nint selector);
-    [LibraryImport(Lib, EntryPoint = "objc_msgSend")] internal static partial nint Send(nint receiver, nint selector, nint argument);
-    [LibraryImport(Lib, EntryPoint = "objc_msgSend")] internal static partial nint Send(nint receiver, nint selector, int argument);
-    [LibraryImport(Lib, EntryPoint = "objc_msgSend")] internal static partial byte SendBool(nint receiver, nint selector);
-    [LibraryImport(Lib, EntryPoint = "objc_msgSend")] internal static partial int SendInt(nint receiver, nint selector);
 }
