@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <OutputType>Library</OutputType>
+    <AssemblyName>Makomatic</AssemblyName>
+    <RootNamespace>Makomatic</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>Makomatic</PackageId>
+    <Authors>Darío Kondratiuk</Authors>
+    <Description>A macOS accessibility driver for .NET: lists an app's windows, reads its accessibility tree, clicks, types, presses keys, drives menus, and captures windows. The same driver as the makomatic command line tool and Node addon.</Description>
+    <PackageTags>macos;accessibility;automation;testing;ui-automation;desktop</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/hardkoded/makomatic</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/hardkoded/makomatic</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The library is the driver itself, not a client of the Node addon: it compiles the same sources, without the Node-API binding. -->
+    <Compile Include="../Makomatic.Node/*.cs" Exclude="../Makomatic.Node/Napi.cs;../Makomatic.Node/Module*.cs;../Makomatic.Node/Diagnostics.cs" LinkBase="Driver" />
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../NOTICE" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

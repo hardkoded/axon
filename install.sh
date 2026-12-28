@@ -1,21 +1,21 @@
 #!/bin/sh
-# Installs the axon command line tool for this Mac from the latest GitHub release, after checking its checksum.
-# Set AXON_VERSION to install another release (v0.5.0) and AXON_BIN to choose the folder (default: ~/.local/bin).
+# Installs the makomatic command line tool for this Mac from the latest GitHub release, after checking its checksum.
+# Set MAKOMATIC_VERSION to install another release (v0.6.0 or later) and MAKOMATIC_BIN to choose the folder (default: ~/.local/bin).
 set -eu
-[ "$(uname -s)" = Darwin ] || { echo "axon runs on macOS only" >&2; exit 1; }
+[ "$(uname -s)" = Darwin ] || { echo "makomatic runs on macOS only" >&2; exit 1; }
 case "$(uname -m)" in
   arm64) arch=arm64 ;;
   x86_64) arch=x64 ;;
-  *) echo "axon has no build for $(uname -m)" >&2; exit 1 ;;
+  *) echo "makomatic has no build for $(uname -m)" >&2; exit 1 ;;
 esac
-version="${AXON_VERSION:-latest}"
-bin="${AXON_BIN:-$HOME/.local/bin}"
+version="${MAKOMATIC_VERSION:-latest}"
+bin="${MAKOMATIC_BIN:-$HOME/.local/bin}"
 if [ "$version" = latest ]; then
-  base="https://github.com/hardkoded/axon/releases/latest/download"
+  base="https://github.com/hardkoded/makomatic/releases/latest/download"
 else
-  base="https://github.com/hardkoded/axon/releases/download/$version"
+  base="https://github.com/hardkoded/makomatic/releases/download/$version"
 fi
-file="axon-darwin-$arch"
+file="makomatic-darwin-$arch"
 work="$(mktemp -d)"
 trap 'rm -f "$work/$file" "$work/SHA256SUMS"; rmdir "$work"' EXIT
 curl -fsSL "$base/$file" -o "$work/$file"
@@ -27,9 +27,9 @@ if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
   exit 1
 fi
 mkdir -p "$bin"
-install -m 755 "$work/$file" "$bin/axon"
-echo "installed axon $("$bin/axon" --version) to $bin/axon"
+install -m 755 "$work/$file" "$bin/makomatic"
+echo "installed makomatic $("$bin/makomatic" --version) to $bin/makomatic"
 case ":$PATH:" in
   *":$bin:"*) ;;
-  *) echo "$bin is not on your PATH: add it, or run $bin/axon" ;;
+  *) echo "$bin is not on your PATH: add it, or run $bin/makomatic" ;;
 esac

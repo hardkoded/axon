@@ -28,7 +28,7 @@ jobs:
             echo "::error::$GITHUB_REF_TYPE $GITHUB_REF_NAME is not the tag v$version of the version in Directory.Build.props"
             exit 1
           fi
-      - run: dotnet pack src/Hardkoded.Axon/Hardkoded.Axon.csproj -c Release -o artifacts --nologo
+      - run: dotnet pack src/Makomatic/Makomatic.csproj -c Release -o artifacts --nologo
       - name: Log in to NuGet
         id: login
         uses: NuGet/login@v1

@@ -1,12 +1,12 @@
-Axon
+Makomatic
 Copyright 2026 Darío Kondratiuk
 
-Axon is a .NET port of part of the macOS desktop driver of e2e
+Makomatic is a .NET port of part of the macOS desktop driver of e2e
 (https://github.com/e2e-inc/e2e, crates/e2e-desktop-napi),
 Copyright 2026 TesterArmy, Inc., licensed under the Apache License, Version 2.0.
 The snapshot walk, the role tables, the reference store and the result envelope
 follow that driver.
 
-The role and action vocabulary (src/Axon/Roles.cs) follows agent-desktop
+The role and action vocabulary (src/Makomatic.Node/Roles.cs) follows agent-desktop
 (https://github.com/vercel-labs/agent-desktop), Copyright Vercel, Inc.,
 licensed under the Apache License, Version 2.0.
