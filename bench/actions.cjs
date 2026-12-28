@@ -1,5 +1,5 @@
 // Times the calls that act on an app, with two drivers on the same testbed windows. By default the Rust driver
-// against Axon; BENCH_A and BENCH_B name any two addon files, BENCH_A_NAME and BENCH_B_NAME their labels.
+// against Makomatic; BENCH_A and BENCH_B name any two addon files, BENCH_A_NAME and BENCH_B_NAME their labels.
 // It focuses fields, types, presses keys and clicks in the e2e testbed apps it launches, in the background.
 //   node bench/actions.cjs [--runs 100]
 const path = require('node:path');
@@ -10,8 +10,8 @@ const root = process.env.E2E_REPO;
 if (!root) throw new Error('set E2E_REPO to a built checkout of https://github.com/e2e-inc/e2e (Rust driver and desktop testbed apps)');
 const arch = process.arch;
 const a = require(process.env.BENCH_A ?? path.join(root, `packages/desktop/desktop.darwin-${arch}.node`));
-const b = require(process.env.BENCH_B ?? path.resolve(__dirname, `../dist/axon.darwin-${arch}.node`));
-const [nameA, nameB] = [process.env.BENCH_A_NAME ?? 'Rust', process.env.BENCH_B_NAME ?? 'Axon'];
+const b = require(process.env.BENCH_B ?? path.resolve(__dirname, `../dist/makomatic.darwin-${arch}.node`));
+const [nameA, nameB] = [process.env.BENCH_A_NAME ?? 'Rust', process.env.BENCH_B_NAME ?? 'Makomatic'];
 const { values } = parseArgs({ options: { runs: { type: 'string', default: '100' }, json: { type: 'string' } } });
 const runs = Number(values.runs);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -74,7 +74,7 @@ async function refsOf(driver, pid, windowId) {
 (async () => {
   const results = [];
   const pids = [];
-  const shot = path.join(os.tmpdir(), `axon-bench-${process.pid}.png`);
+  const shot = path.join(os.tmpdir(), `makomatic-bench-${process.pid}.png`);
   try {
     const form = await launch('SignInForm');
     pids.push(form);

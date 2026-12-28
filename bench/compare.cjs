@@ -1,15 +1,15 @@
 // Runs two drivers on the same windows: checks their answers are the same, then times them. By default the Rust
-// driver against Axon; BENCH_A and BENCH_B name any two addon files, BENCH_A_NAME and BENCH_B_NAME their labels.
+// driver against Makomatic; BENCH_A and BENCH_B name any two addon files, BENCH_A_NAME and BENCH_B_NAME their labels.
 //   node bench/compare.cjs [--runs 200] [--app SignInForm|TaskBoard|<path.app>]...
 const path = require('node:path');
 const { parseArgs } = require('node:util');
 const root = process.env.E2E_REPO;
 if (!root) throw new Error('set E2E_REPO to a built checkout of https://github.com/e2e-inc/e2e (Rust driver and desktop testbed apps)');
-const axon = path.resolve(__dirname, `../dist/axon.darwin-${process.arch}.node`);
+const makomatic = path.resolve(__dirname, `../dist/makomatic.darwin-${process.arch}.node`);
 const arch = process.arch;
 const rust = require(process.env.BENCH_A ?? path.join(root, `packages/desktop/desktop.darwin-${arch}.node`));
-const dotnet = require(process.env.BENCH_B ?? axon);
-const [nameA, nameB] = [process.env.BENCH_A_NAME ?? 'Rust', process.env.BENCH_B_NAME ?? 'Axon'];
+const dotnet = require(process.env.BENCH_B ?? makomatic);
+const [nameA, nameB] = [process.env.BENCH_A_NAME ?? 'Rust', process.env.BENCH_B_NAME ?? 'Makomatic'];
 const { values } = parseArgs({ options: { runs: { type: 'string', default: '200' }, app: { type: 'string', multiple: true }, pid: { type: 'string', multiple: true }, json: { type: 'string' } } });
 const runs = Number(values.runs);
 const apps = (values.app ?? ['SignInForm', 'TaskBoard']).map((name) => (name.endsWith('.app') ? path.resolve(name) : path.join(root, 'apps/desktop-testbed/build', `${name}.app`)));

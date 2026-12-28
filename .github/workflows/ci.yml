@@ -11,20 +11,20 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 11.0.x
-      - run: dotnet format src/Axon/Axon.csproj --verify-no-changes
-      - run: dotnet format src/Axon.Cli/Axon.Cli.csproj --verify-no-changes
+      - run: dotnet format src/Makomatic.Node/Makomatic.Node.csproj --verify-no-changes
+      - run: dotnet format src/Makomatic.Cli/Makomatic.Cli.csproj --verify-no-changes
       - run: ./build.sh
       - name: Load the addon
-        run: node -e "const axon = require('./dist/axon.darwin-' + process.arch + '.node'); console.log(Object.keys(axon), axon.inputId())"
+        run: node -e "const makomatic = require('./dist/makomatic.darwin-' + process.arch + '.node'); console.log(Object.keys(makomatic), makomatic.inputId())"
       - name: Run the command line tool
         run: |
           arch=$(uname -m | sed s/x86_64/x64/)
-          ./dist/axon-darwin-$arch --version
-          ./dist/axon-darwin-$arch status
-          ./dist/axon-darwin-$arch apps --json
+          ./dist/makomatic-darwin-$arch --version
+          ./dist/makomatic-darwin-$arch status
+          ./dist/makomatic-darwin-$arch apps --json
       - uses: actions/upload-artifact@v4
         with:
-          name: axon-darwin
+          name: makomatic-darwin
           path: dist/
   library:
     runs-on: ubuntu-latest
@@ -35,12 +35,12 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
-      - run: dotnet format src/Hardkoded.Axon/Hardkoded.Axon.csproj --verify-no-changes
-      - run: dotnet format tests/Hardkoded.Axon.Smoke/Hardkoded.Axon.Smoke.csproj --verify-no-changes
-      - run: dotnet build src/Hardkoded.Axon/Hardkoded.Axon.csproj -c Release --nologo
-      - run: dotnet pack src/Hardkoded.Axon/Hardkoded.Axon.csproj -c Release -o artifacts --nologo
+      - run: dotnet format src/Makomatic/Makomatic.csproj --verify-no-changes
+      - run: dotnet format tests/Makomatic.Smoke/Makomatic.Smoke.csproj --verify-no-changes
+      - run: dotnet build src/Makomatic/Makomatic.csproj -c Release --nologo
+      - run: dotnet pack src/Makomatic/Makomatic.csproj -c Release -o artifacts --nologo
       - name: Check that the driver refuses to start off macOS
-        run: dotnet run --project tests/Hardkoded.Axon.Smoke -c Release -f net11.0 -- none.app artifacts
+        run: dotnet run --project tests/Makomatic.Smoke -c Release -f net11.0 -- none.app artifacts
       - uses: actions/upload-artifact@v4
         with:
           name: nuget

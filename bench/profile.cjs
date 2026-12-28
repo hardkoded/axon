@@ -1,12 +1,12 @@
-// Where Axon's snapshot time goes, by kind of request: AXON_PROFILE=1 node bench/profile.cjs <App>
-process.env.AXON_PROFILE = '1';
-process.env.AXON_THREADS ??= '0';
+// Where Makomatic's snapshot time goes, by kind of request: MAKOMATIC_PROFILE=1 node bench/profile.cjs <App>
+process.env.MAKOMATIC_PROFILE = '1';
+process.env.MAKOMATIC_THREADS ??= '0';
 const path = require('node:path');
 const root = process.env.E2E_REPO;
 if (!root) throw new Error('set E2E_REPO to a built checkout of https://github.com/e2e-inc/e2e (Rust driver and desktop testbed apps)');
-const axon = path.resolve(__dirname, `../dist/axon.darwin-${process.arch}.node`);
+const makomatic = path.resolve(__dirname, `../dist/makomatic.darwin-${process.arch}.node`);
 const rust = require(path.join(root, `packages/desktop/desktop.darwin-${process.arch}.node`));
-const dotnet = require(axon);
+const dotnet = require(makomatic);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 (async () => {
   const name = process.argv[2] ?? 'TaskBoard';
