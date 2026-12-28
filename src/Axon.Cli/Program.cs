@@ -13,31 +13,54 @@ namespace Axon.Cli;
 internal static partial class Program
 {
     private const string Usage = """
-        axon: read the windows and accessibility tree of macOS apps
+        axon: read and operate macOS apps through the accessibility API
 
-        Usage:
-          axon status                    Whether this process may read other apps
-          axon apps                      Running apps that have windows
-          axon windows <app>             The windows of an app
-          axon snapshot <app> [options]  The accessibility tree of one window
+        Read:
+          axon status                        Whether this process may read and operate other apps
+          axon apps                          Running apps that have windows
+          axon windows <app>                 The windows of an app
+          axon snapshot <app> [options]      The accessibility tree of one window
+          axon menu <app>                    The app's menu bar, with every submenu
+          axon screenshot <app> <file.png>   A picture of one window
+
+        Operate:
+          axon click <app> <target>          Click an element (--right; --double uses the real pointer)
+          axon type <app> <text>             Type text where the keyboard is; --into <target> types into an element
+          axon set <app> <target> <value>    Set the value of a field, slider or stepper
+          axon clear <app> <target>          Empty a text field
+          axon check <app> <target>          Turn a checkbox, switch or radio button on (uncheck turns it off)
+          axon select <app> <target> <opt>   Choose an option of a pop-up, a list row or a tab by its label
+          axon focus <app> <target>          Give an element the keyboard
+          axon scroll <app> <target>         Scroll an element (--direction up|down|left|right, --pages <n>)
+          axon press <app> <combo>           Press a key or shortcut: return, tab, cmd+a, shift+cmd+z
+          axon menu <app> "File > Save"      Choose a menu item by its path, in any letter case
+          axon activate <app>                Bring the app's window to the front
 
         <app> is a process id or an app's name, whole or in part ("Safari", "safari", "saf").
 
-        Snapshot options:
-          --window <id>    The window to read, by an id from `axon windows`. Default: the focused window
-          --interactive    Only the controls a user can act on, and what contains them
-          --offscreen      Also the items of long lists that are scrolled out of view
-          --depth <n>      How many levels to read. Default: 64
-          --timeout <ms>   When to stop and print what was read. Default: 30000
-          --bounds         Add each node's place on screen to the text: @x,y widthxheight
+        <target> names an element the way `axon snapshot` prints it:
+          #save-button        its identifier
+          button "Save"       its role and its name
+          "Save"  or  Save    its name, description or placeholder, in any letter case
+          textfield           its role alone, when nothing is named so
+        When several elements match, the command says so: add --nth <n> (counted from 1) or be more specific.
+        Put -- before a text or value that starts with a dash: axon type Notes -- -5
 
-        Every command:
-          --json           Print JSON, not text
+        Options:
+          --window <id>    The window to use, by an id from `axon windows`. Default: the focused window
+          --timeout <ms>   When to give up. Default: 30000
+          --interactive    snapshot: only the controls a user can act on, and what contains them
+          --offscreen      Also the items of long lists that are scrolled out of view
+          --depth <n>      snapshot: how many levels to read. Default: 64
+          --bounds         snapshot: add each node's place on screen: @x,y widthxheight
+          --json           Print JSON, not text (status, apps, windows, snapshot, menu)
           -h, --help       This text
           --version        The version
 
-        The app that runs axon (your terminal or agent) needs Accessibility permission:
-        System Settings > Privacy & Security > Accessibility.
+        An app that axon operates stays in the background: the pointer and the app in front are left alone,
+        except by activate and click --double.
+        The app that runs axon (your terminal or agent) needs Accessibility permission, and Screen Recording
+        for screenshots: System Settings > Privacy & Security.
         """;
 
     [LibraryImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
@@ -69,7 +92,9 @@ internal static partial class Program
             var hint = failure.Code == Codes.PermDenied
                 ? "\nGrant Accessibility to the app that runs axon (your terminal or agent) in System Settings > Privacy & Security > Accessibility, then run it again."
                 : "";
-            Console.Error.WriteLine($"axon: {failure.Code}: {failure.Message}{hint}");
+            // Input that may have reached the app must not be sent again blind.
+            var sent = failure.Delivered ? "\nThe input may have reached the app: read its state before you try again." : "";
+            Console.Error.WriteLine($"axon: {failure.Code}: {failure.Message}{sent}{hint}");
             return 1;
         }
 
@@ -111,22 +136,24 @@ internal static partial class Program
         switch (arguments.Command)
         {
             case "status":
-                arguments.Done(0);
+                arguments.Takes(0, "--json");
                 Status(json, output);
                 break;
             case "apps":
-                arguments.Done(0);
+                arguments.Takes(0, "--json");
                 ListApps(json, output);
                 break;
             case "windows":
-                arguments.Done(1);
+                arguments.Takes(1, "--json");
                 ListWindows(Apps.Resolve(arguments.Operand(0, "an app")), json, output);
                 break;
             case "snapshot":
+                arguments.Takes(1, "--json", "--window", "--interactive", "--offscreen", "--depth", "--timeout", "--bounds");
                 TakeSnapshot(arguments, json, output);
                 break;
             default:
-                throw new UsageError($"\"{arguments.Command}\" is not a command");
+                if (!Operate(arguments, output)) throw new UsageError($"\"{arguments.Command}\" is not a command");
+                break;
         }
     }
 
@@ -145,8 +172,8 @@ internal static partial class Program
             return;
         }
 
-        output.Append("accessibility: ").Append(accessibility ? "granted" : "not granted (needed to read apps)").Append('\n');
-        output.Append("screen recording: ").Append(recording ? "granted" : "not granted (only needed for the titles of windows an app hides from accessibility)").Append('\n');
+        output.Append("accessibility: ").Append(accessibility ? "granted" : "not granted (needed to read and operate apps)").Append('\n');
+        output.Append("screen recording: ").Append(recording ? "granted" : "not granted (needed for screenshots, and for the titles of windows an app hides from accessibility)").Append('\n');
     }
 
     private static void ListApps(bool json, StringBuilder output)
@@ -212,7 +239,6 @@ internal static partial class Program
         var interactive = arguments.Flag("--interactive");
         var offscreen = arguments.Flag("--offscreen");
         var bounds = arguments.Flag("--bounds");
-        arguments.Done(1);
         var pid = Apps.Resolve(arguments.Operand(0, "an app"));
         window ??= Front(pid);
         var request = new SnapshotRequest(pid, depth, interactive, offscreen, Deadline.After(asked, timeout));
@@ -245,8 +271,8 @@ internal sealed class UsageError(string message) : Exception(message);
 /// <summary>The command line: a command, its operands, and options that may stand anywhere.</summary>
 internal sealed class Arguments
 {
-    private static readonly string[] Valued = ["--window", "--depth", "--timeout"];
-    private static readonly string[] Flags = ["--json", "--interactive", "--offscreen", "--bounds", "--help", "-h", "--version"];
+    private static readonly string[] Valued = ["--window", "--depth", "--timeout", "--nth", "--into", "--direction", "--pages"];
+    private static readonly string[] Flags = ["--json", "--interactive", "--offscreen", "--bounds", "--right", "--double", "--help", "-h", "--version"];
 
     private readonly List<string> operands = [];
     private readonly Dictionary<string, string> options = [];
@@ -254,10 +280,14 @@ internal sealed class Arguments
 
     public Arguments(string[] args)
     {
+        var literal = false;
         for (var index = 0; index < args.Length; index++)
         {
             var arg = args[index];
-            if (Array.IndexOf(Flags, arg) >= 0) flags.Add(arg);
+            // After a lone --, every word is an operand, so a text may start with a dash.
+            if (literal) operands.Add(arg);
+            else if (arg == "--" && Command is not null) literal = true;
+            else if (Array.IndexOf(Flags, arg) >= 0) flags.Add(arg);
             else if (Array.IndexOf(Valued, arg) >= 0)
             {
                 if (index + 1 >= args.Length) throw new UsageError($"{arg} needs a value");
@@ -271,6 +301,9 @@ internal sealed class Arguments
 
     public string? Command { get; }
 
+    /// <summary>How many operands follow the command.</summary>
+    public int Operands => operands.Count;
+
     public bool Flag(string name) => flags.Contains(name);
 
     public string? Option(string name) => options.GetValueOrDefault(name);
@@ -283,11 +316,23 @@ internal sealed class Arguments
             : throw new UsageError($"{name} needs a whole number, not \"{text}\"");
     }
 
+    public double Decimal(string name, double fallback)
+    {
+        if (Option(name) is not { } text) return fallback;
+        return double.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)
+            ? number
+            : throw new UsageError($"{name} needs a number, not \"{text}\"");
+    }
+
     public string Operand(int index, string what) => index < operands.Count ? operands[index] : throw new UsageError($"{Command} needs {what}");
 
-    /// <summary>Refuses operands past the <paramref name="most"/> a command takes.</summary>
-    public void Done(int most)
+    /// <summary>Refuses operands past the <paramref name="most"/> a command takes, and options it has no use for.</summary>
+    public void Takes(int most, params string[] allowed)
     {
         if (operands.Count > most) throw new UsageError($"{Command} does not take \"{operands[most]}\"");
+        foreach (var given in options.Keys.Concat(flags))
+        {
+            if (Array.IndexOf(allowed, given) < 0) throw new UsageError($"{Command} takes no {given}");
+        }
     }
 }

@@ -229,6 +229,26 @@ internal static partial class Actions
     /// </summary>
     private static Failure Unclosed(Failure failure, bool closed) => closed ? failure : failure.AsDelivered().WithDetails("{\"menu\":\"open\"}");
 
+    private delegate int LabelOf(Element element, out string? label);
+
+    /// <summary>
+    /// The labels a select that found no option read, for a caller that wants to say what the options are. Set on the
+    /// thread that ran the select, just before it fails.
+    /// </summary>
+    [ThreadStatic]
+    internal static List<string>? OptionsSeen;
+
+    private static List<string> Labels(Element[] options, LabelOf read)
+    {
+        var labels = new List<string>(options.Length);
+        foreach (var option in options)
+        {
+            if (read(option, out var text) == Ax.Success && !string.IsNullOrEmpty(text)) labels.Add(text);
+        }
+
+        return labels;
+    }
+
     private static void Select(RefEntry entry, string label, Deadline deadline)
     {
         var element = entry.Element;
@@ -274,7 +294,12 @@ internal static partial class Actions
         if (found.Count > 1) throw Failure.Refused(Codes.ActionFailed, $"more than one option of the list is \"{label}\"; select it another way");
         // A row whose label could not be read may show the label too: one match is no proof it is the only one.
         if (stalled) throw Unread(Ax.CannotComplete, "read the list's rows");
-        if (found.Count == 0) throw Failure.Refused(Codes.ElementNotFound, $"the list has no option \"{label}\"");
+        if (found.Count == 0)
+        {
+            OptionsSeen = Labels(rows, RowLabel);
+            throw Failure.Refused(Codes.ElementNotFound, $"the list has no option \"{label}\"");
+        }
+
         var row = found[0];
         var (_, rowRole) = RoleOf(row, "select");
         if (rowRole is "radiobutton" or "tab")
@@ -332,6 +357,7 @@ internal static partial class Actions
             });
             if (found.Count == 0)
             {
+                if (!stalled) OptionsSeen = Labels(items, static (Element option, out string? text) => { var read = option.Attribute("AXTitle", out var title); text = title.AsText; return read; });
                 throw stalled
                     ? Unread(Ax.CannotComplete, "read the list's options")
                     : Failure.Refused(Codes.ElementNotFound, $"the list has no option \"{label}\"");
