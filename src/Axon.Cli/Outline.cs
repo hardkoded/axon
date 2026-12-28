@@ -23,6 +23,13 @@ internal static class Outline
         return text.ToString();
     }
 
+    /// <summary>A node as a command names it back: its role and its name.</summary>
+    internal static string Describe(RawNode node)
+    {
+        var text = node.Name is { } name ? $"{node.Role} {Quote(name)}" : node.Role;
+        return node.NativeId is { } native && !native.StartsWith("_NS:", StringComparison.Ordinal) ? $"{text} #{Flat(native)}" : text;
+    }
+
     private static void Node(StringBuilder text, RawNode node, int depth, bool bounds)
     {
         text.Append(' ', depth * 2).Append(node.Role);
@@ -50,7 +57,7 @@ internal static class Outline
     internal static string Quote(string value) => $"\"{Flat(value).Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
 
     /// <summary>A value on one line, cut when it is long.</summary>
-    private static string Flat(string value)
+    internal static string Flat(string value)
     {
         var flat = value.ReplaceLineEndings(" ");
         return flat.Length <= LongestValue ? flat : string.Concat(flat.AsSpan(0, LongestValue), "…");

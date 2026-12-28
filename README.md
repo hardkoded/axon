@@ -1,8 +1,9 @@
 # Axon
 
 A macOS desktop automation driver written in .NET and compiled ahead of time to native code. It reads an app's
-windows and accessibility tree, and clicks, types and drives its menus, through the macOS accessibility API. It ships as a command line tool, as a skill that
-teaches an AI agent to use that tool, and as a Node.js addon. None of them needs .NET installed.
+windows and accessibility tree, and clicks, types and drives its menus, through the macOS accessibility API. It
+ships as a command line tool, as a skill that teaches an AI agent to use that tool, and as a Node.js addon. None of
+them needs .NET installed.
 
 ## Command line tool
 
@@ -32,16 +33,37 @@ window "Form" @120,80 640x480
     button "Save" [disabled] #save-button @140,200 80x24
 ```
 
-Add `--json` to any command for the full answer as JSON. `axon --help` lists every option. A failure prints
-`axon: CODE: message` to standard error and exits 1.
+It operates apps too. A command names its target the way the snapshot prints it: by `#identifier`, by role and
+name, or by name alone.
 
-The app that runs `axon` (your terminal, editor or agent) needs Accessibility permission: System Settings, Privacy &
-Security, Accessibility.
+```sh
+axon set Form "#name" "Ada Lovelace"       # set a field's value
+axon type Form "hello" --into "textfield \"Notes\""
+axon check Form "Subscribe"                # or uncheck
+axon select Form "Plan" "Pro"              # choose an option of a pop-up, a list or a tab bar
+axon select Form "Plan" "?"                # fails, and lists the options there are
+axon click Form 'button "Save"'            # --right, --double
+axon press Form cmd+z                      # a key or a shortcut
+axon menu Form                             # the menu bar, with every submenu
+axon menu Form "File > Export > PDF"       # choose a menu item
+axon screenshot Form form.png
+axon activate Form                         # bring its window to the front
+```
+
+The app stays in the background: axon does not move the pointer or take the keyboard from the app in front, except
+for `activate` and `click --double`. When several
+elements match a target, the command lists them and takes `--nth <n>`.
+
+Add `--json` to a reading command for the full answer as JSON. `axon --help` lists every command and option. A
+failure prints `axon: CODE: message` to standard error and exits 1.
+
+The app that runs `axon` (your terminal, editor or agent) needs Accessibility permission, and Screen Recording for
+screenshots: System Settings, Privacy & Security.
 
 ## Skill for AI agents
 
 [`skills/axon/SKILL.md`](skills/axon/SKILL.md) teaches an agent when and how to use the command line tool, so it can
-read Mac apps without a screenshot.
+read and operate Mac apps without screenshots or pointer control.
 
 The quickest way to add it is to ask your agent. Paste this prompt:
 
@@ -77,7 +99,7 @@ It ports the whole macOS driver: all 26 functions, under the same names.
 | Input runs | `inputId`, `cancelInput`, `checkCombo`, `releaseClipboard` |
 
 With the addon in place of the Rust one, e2e's desktop testbed suites pass: AppKit (33 tests), SwiftUI (16), menu bar
-(7) and physical input (5). The command line tool still only reads.
+(7) and physical input (5).
 
 Download the addon for your Mac from the [releases](https://github.com/hardkoded/axon/releases):
 
