@@ -95,7 +95,11 @@ internal static unsafe partial class Input
     private const uint ClickState = 1;
 
     private const uint LeftMouseDown = 1, LeftMouseUp = 2, RightMouseDown = 3, RightMouseUp = 4, MouseMoved = 5;
-    private const uint LeftButton = 0, RightButton = 1;
+    private const uint LeftButton = 0, RightButton = 1, CenterButton = 2;
+    private const uint LeftMouseDragged = 6, RightMouseDragged = 7, OtherMouseDown = 25, OtherMouseUp = 26, OtherMouseDragged = 27;
+
+    /// <summary><c>kCGMouseEventNumber</c>, <c>kCGMouseEventButtonNumber</c>, <c>kCGMouseEventDeltaX</c> and <c>DeltaY</c>.</summary>
+    private const uint EventNumber = 0, ButtonNumber = 3, DeltaX = 4, DeltaY = 5;
     private const ushort ReturnKey = 36, TabKey = 48;
 
     [LibraryImport(Graphics)] private static partial nint CGEventSourceCreate(int state);
@@ -106,6 +110,8 @@ internal static unsafe partial class Input
     [LibraryImport(Graphics)] private static partial void CGEventSetIntegerValueField(nint @event, uint field, long value);
     [LibraryImport(Graphics)] private static partial void CGEventPost(uint tap, nint @event);
     [LibraryImport(Graphics)] private static partial void CGEventPostToPid(int pid, nint @event);
+    [LibraryImport(Graphics)] private static partial nint CGEventCreate(nint source);
+    [LibraryImport(Graphics)] private static partial CGPoint CGEventGetLocation(nint @event);
 
     private static ushort? NamedKey(string name) => name switch
     {
@@ -522,6 +528,138 @@ internal static unsafe partial class Input
             Release(ref moved);
             Release(ref pressed);
             Release(ref released);
+            CF.CFRelease(source);
+        }
+    }
+
+    /// <summary>A physical button's event types and button number: down, dragged, up.</summary>
+    private static (uint Down, uint Dragged, uint Up, uint Button) MouseTypes(MouseButton button) => button switch
+    {
+        MouseButton.Left => (LeftMouseDown, LeftMouseDragged, LeftMouseUp, LeftButton),
+        MouseButton.Right => (RightMouseDown, RightMouseDragged, RightMouseUp, RightButton),
+        _ => (OtherMouseDown, OtherMouseDragged, OtherMouseUp, CenterButton),
+    };
+
+    /// <summary>Where the pointer is, for a held button that must be released with no stored point; null when it cannot be read.</summary>
+    internal static (double X, double Y)? CurrentCursorPoint()
+    {
+        var source = Source();
+        nint created = 0;
+        try
+        {
+            created = CGEventCreate(source);
+            if (created == 0) return null;
+            var location = CGEventGetLocation(created);
+            return (location.X, location.Y);
+        }
+        finally
+        {
+            Release(ref created);
+            CF.CFRelease(source);
+        }
+    }
+
+    /// <summary>The whole-pixel delta between two points, from rounded endpoints so interpolated steps add up with no drift.</summary>
+    internal static long RoundedDelta(double from, double to) =>
+        (long)(Math.Round(to, MidpointRounding.AwayFromZero) - Math.Round(from, MidpointRounding.AwayFromZero));
+
+    /// <summary>
+    /// Moves the real pointer through <paramref name="points"/>, as moves with no button held and drags while
+    /// <paramref name="drag"/> holds one. <paramref name="before"/> runs outside the tracker lock before each point (for
+    /// the hit test); <paramref name="commit"/> runs the last cancel check, the post, and the last point together. A
+    /// failure after the first post counts as delivered.
+    /// </summary>
+    internal static void MouseMove(
+        IReadOnlyList<(double X, double Y)> points,
+        (double X, double Y)? start,
+        HeldButton? drag,
+        Action<double, double> before,
+        Action<(double X, double Y), Action> commit)
+    {
+        var source = Source();
+        try
+        {
+            var previous = start ?? (points.Count > 0 ? points[0] : (0, 0));
+            var sent = false;
+            for (var index = 0; index < points.Count; index++)
+            {
+                var (x, y) = points[index];
+                var (kind, button) = drag is { } held ? (MouseTypes(held.Button).Dragged, MouseTypes(held.Button).Button) : (MouseMoved, LeftButton);
+                var moved = CGEventCreateMouseEvent(source, kind, new CGPoint { X = x, Y = y }, button);
+                if (moved == 0)
+                {
+                    throw sent
+                        ? Failure.Unconfirmed(Codes.Internal, "could not create a pointer event")
+                        : Failure.Refused(Codes.Internal, "could not create a pointer event");
+                }
+
+                try
+                {
+                    CGEventSetIntegerValueField(moved, DeltaX, RoundedDelta(previous.X, x));
+                    CGEventSetIntegerValueField(moved, DeltaY, RoundedDelta(previous.Y, y));
+                    if (drag is { } pressed)
+                    {
+                        CGEventSetIntegerValueField(moved, EventNumber, pressed.EventNumber);
+                        if (pressed.Button == MouseButton.Middle) CGEventSetIntegerValueField(moved, ButtonNumber, CenterButton);
+                    }
+
+                    try
+                    {
+                        before(x, y);
+                        var posted = moved;
+                        commit((x, y), () => CGEventPost(HidTap, posted));
+                    }
+                    catch (Failure failure) when (sent)
+                    {
+                        throw failure.AsDelivered();
+                    }
+                }
+                finally
+                {
+                    Release(ref moved);
+                }
+
+                sent = true;
+                previous = (x, y);
+                Thread.Sleep(index == points.Count - 1 ? 20 : 8);
+            }
+        }
+        finally
+        {
+            CF.CFRelease(source);
+        }
+    }
+
+    /// <summary>Posts a button press at a point, with no sleep, so the caller can hold the tracker lock across it.</summary>
+    internal static void PostMouseDown((double X, double Y) point, MouseButton button, long eventNumber)
+    {
+        var (down, _, _, number) = MouseTypes(button);
+        PostButton(down, point, button, number, eventNumber);
+    }
+
+    /// <summary>Posts a held button's release at a point, with no sleep.</summary>
+    internal static void PostMouseUp((double X, double Y) point, HeldButton held)
+    {
+        var (_, _, up, number) = MouseTypes(held.Button);
+        PostButton(up, point, held.Button, number, held.EventNumber);
+    }
+
+    private static void PostButton(uint kind, (double X, double Y) point, MouseButton button, uint number, long eventNumber)
+    {
+        var source = Source();
+        nint created = 0;
+        try
+        {
+            created = CGEventCreateMouseEvent(source, kind, new CGPoint { X = point.X, Y = point.Y }, number);
+            if (created == 0) throw Failure.Refused(Codes.Internal, "could not create a pointer event");
+            CGEventSetIntegerValueField(created, ClickState, 1);
+            CGEventSetIntegerValueField(created, EventNumber, eventNumber);
+            if (button == MouseButton.Middle) CGEventSetIntegerValueField(created, ButtonNumber, CenterButton);
+            CGEventPost(HidTap, created);
+        }
+        finally
+        {
+            Release(ref created);
             CF.CFRelease(source);
         }
     }

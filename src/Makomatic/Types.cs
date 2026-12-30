@@ -89,7 +89,7 @@ public sealed record RawSnapshot
     /// <summary>True when the deadline stopped the read, as opposed to a stall or a limit; null otherwise.</summary>
     public bool? TimedOut { get; init; }
 
-    /// <summary>True when the app did not answer for the window itself, so the tree is a bare window; null otherwise.</summary>
+    /// <summary>True when the window itself could not be read (a stall or an error from the app), so the tree is a bare window; null otherwise.</summary>
     public bool? RootUnread { get; init; }
 
     /// <summary>Whether a limit (depth or node count) cut the tree.</summary>
@@ -161,6 +161,76 @@ public sealed record Envelope<T>
 /// <param name="SheetId">That sheet's key, as <see cref="RawWindow.SheetId"/> gave it.</param>
 /// <param name="Content">Whether the point is on a node with no ref.</param>
 public sealed record PointerTarget(int Pid, string WindowId, bool Sheet, string? SheetId = null, bool? Content = null);
+
+/// <summary>What <see cref="MacDriver.MouseMoveAsync"/> moves the pointer with.</summary>
+public sealed record MouseMoveRequest
+{
+    /// <summary>The destination's horizontal position, in screen points.</summary>
+    public double X { get; init; }
+
+    /// <summary>The destination's vertical position, in screen points.</summary>
+    public double Y { get; init; }
+
+    /// <summary>Pointer events along the path from the last point to the destination, 1 to 1000; null is one, or interpolated steps while a button is held.</summary>
+    public int? Steps { get; init; }
+
+    /// <summary>Names the session holding the pointer (an id from <see cref="MacDriver.InputId"/>), so held buttons send drag events and <see cref="MacDriver.ReleasePointerAsync"/> releases them.</summary>
+    public uint PointerHolder { get; init; }
+
+    /// <summary>Names the call, so <see cref="MacDriver.CancelInput"/> stops what it has yet to send.</summary>
+    public uint? InputId { get; init; }
+
+    /// <summary>How long the call may take, in milliseconds.</summary>
+    public int TimeoutMs { get; init; }
+
+    /// <summary>The window the point was taken in.</summary>
+    public PointerTarget? Target { get; init; }
+}
+
+/// <summary>What <see cref="MacDriver.MouseDownAsync"/> presses a button with.</summary>
+public sealed record MouseDownRequest
+{
+    /// <summary>The point's horizontal position, in screen points.</summary>
+    public double X { get; init; }
+
+    /// <summary>The point's vertical position, in screen points.</summary>
+    public double Y { get; init; }
+
+    /// <summary><c>left</c>, <c>right</c>, or <c>middle</c>.</summary>
+    public required string Button { get; init; }
+
+    /// <summary>Names the session holding the pointer (an id from <see cref="MacDriver.InputId"/>).</summary>
+    public uint PointerHolder { get; init; }
+
+    /// <summary>Names the call, so <see cref="MacDriver.CancelInput"/> stops it before it sends input.</summary>
+    public uint? InputId { get; init; }
+
+    /// <summary>How long the call may take, in milliseconds.</summary>
+    public int TimeoutMs { get; init; }
+
+    /// <summary>The window the point was taken in.</summary>
+    public PointerTarget? Target { get; init; }
+}
+
+/// <summary>What <see cref="MacDriver.MouseUpAsync"/> releases a button with.</summary>
+public sealed record MouseUpRequest
+{
+    /// <summary><c>left</c>, <c>right</c>, or <c>middle</c>.</summary>
+    public required string Button { get; init; }
+
+    /// <summary>Names the session holding the pointer (an id from <see cref="MacDriver.InputId"/>).</summary>
+    public uint PointerHolder { get; init; }
+
+    /// <summary>Names the call, so <see cref="MacDriver.CancelInput"/> stops it before it sends input.</summary>
+    public uint? InputId { get; init; }
+
+    /// <summary>How long the call may take, in milliseconds.</summary>
+    public int TimeoutMs { get; init; }
+}
+
+/// <summary>What <see cref="MacDriver.ReleasePointerAsync"/> answers.</summary>
+/// <param name="Released">How many buttons were released.</param>
+public sealed record ReleasedPointer(int Released);
 
 /// <summary>One window of a process, as <see cref="MacDriver.ListWindowsAsync"/> answers.</summary>
 public sealed record RawWindow

@@ -15,7 +15,7 @@ internal static class Outline
         if (snapshot.WindowTitle is { } title) text.Append(' ').Append(Quote(title));
         if (snapshot.WindowId is { } id) text.Append(" id ").Append(id);
         if (snapshot.TimedOut) text.Append(" (incomplete: ran out of time)");
-        else if (snapshot.RootUnread) text.Append(" (incomplete: the app did not answer for the window)");
+        else if (snapshot.RootUnread) text.Append(" (incomplete: the window could not be read)");
         else if (snapshot.Truncated) text.Append(" (incomplete: the window has more nodes than one snapshot reads)");
         else if (!snapshot.Complete) text.Append(" (incomplete)");
         text.Append('\n');
