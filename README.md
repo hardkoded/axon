@@ -91,12 +91,12 @@ the user agrees.
 Makomatic is a port of part of the Rust desktop driver of [e2e](https://github.com/e2e-inc/e2e). The addon exports the
 same function names and returns the same answers, so the two can be compared call for call.
 
-It ports the whole macOS driver: all 26 functions, under the same names.
+It ports the whole macOS driver: all 30 functions, under the same names.
 
 | Area | Functions |
 | --- | --- |
 | Reading | `status`, `listWindows`, `snapshot`, `statusItems`, `menuBar`, `menuLevel`, `screenshot`, `screenLocked` |
-| Acting | `act` (click, focus, check, select, scroll, set a value and more), `typeText`, `press`, `pointer`, `menuClick`, `focusWindow`, `closeWindow` |
+| Acting | `act` (click, focus, check, select, scroll, set a value and more), `typeText`, `press`, `pointer`, `mouseMove`, `mouseDown`, `mouseUp`, `releasePointer`, `menuClick`, `focusWindow`, `closeWindow` |
 | Apps and processes | `launch`, `reopen`, `runningCopies`, `inDock`, `processStarted`, `processesCarrying`, `forgetProcess` |
 | Input runs | `inputId`, `cancelInput`, `checkCombo`, `releaseClipboard` |
 
@@ -165,6 +165,28 @@ Asynchronous calls answer an `Envelope<T>`: `Ok` with `Data`, or an `Error` with
 call reached the app. They do not throw when the driver fails. Each call runs on its own thread, and its `TimeoutMs`
 counts from when you called it.
 
+A drag that stops on the way is made of single mouse calls. They move the user's pointer. `PointerHolder` is any id
+from `InputId`; release what it holds when you are done, so no button stays down.
+
+```csharp
+var holder = driver.InputId();
+try
+{
+    await driver.MouseMoveAsync(new MouseMoveRequest { X = 100, Y = 100, PointerHolder = holder, TimeoutMs = 5_000 });
+    await driver.MouseDownAsync(new MouseDownRequest { X = 100, Y = 100, Button = "left", PointerHolder = holder, TimeoutMs = 5_000 });
+    await driver.MouseMoveAsync(new MouseMoveRequest { X = 400, Y = 100, PointerHolder = holder, TimeoutMs = 5_000 });
+    await driver.MouseUpAsync(new MouseUpRequest { Button = "left", PointerHolder = holder, TimeoutMs = 5_000 });
+}
+finally
+{
+    await driver.ReleasePointerAsync(holder);
+}
+```
+
+The addon takes the same calls as `mouseMove({ x, y, steps, pointerHolder, inputId, timeoutMs, target })`,
+`mouseDown({ x, y, button, pointerHolder, inputId, timeoutMs, target })`,
+`mouseUp({ button, pointerHolder, inputId, timeoutMs })` and `releasePointer(holder)`.
+
 It needs macOS 14 or later: creating a `MacDriver` on another system throws `PlatformNotSupportedException`. The
 app that runs it needs Accessibility permission, and Screen Recording for screenshots: System Settings, Privacy &
 Security. The package builds on any system, so a project that also targets Windows or Linux can reference it.
@@ -210,6 +232,8 @@ The .NET library also needs the .NET 10 SDK, and builds on any system:
 ```sh
 dotnet pack src/Makomatic/Makomatic.csproj -c Release -o artifacts
 ```
+
+`dotnet test tests/Makomatic.Tests` runs the unit tests. Those that call the accessibility API skip off macOS.
 
 `tests/Makomatic.Smoke` runs the library against the SignInForm app of e2e's desktop testbed. Give it the path of
 the app bundle and a folder for its output.

@@ -257,4 +257,118 @@ internal static partial class Actions
             });
         });
     }
+
+    /// <summary>
+    /// Checks during a drag that the target's app is still frontmost and that the point lands on that app (the target
+    /// window, or its preview popover, tooltip, or sheet) rather than on another app's window.
+    /// </summary>
+    private static void AppOnPoint(PointTarget target, double x, double y)
+    {
+        if (!Frontmost(target.Pid)) throw Failure.Refused(Codes.ActionFailed, "another app came forward over the window, so the pointer was not moved");
+        var error = Element.SystemWide().ElementAt(x, y, out var hit);
+        if (error != Ax.Success) throw Unread(error, "find the element under the pointer");
+        if (hit?.Pid != target.Pid) throw Failure.Refused(Codes.ActionFailed, "another app is on top at the point, so the pointer was not moved");
+    }
+
+    /// <summary>Moves the real pointer to a point on screen, sending drag events while <paramref name="holder"/> has a button down.</summary>
+    internal static void MouseMove(double x, double y, int? steps, uint holder, uint? inputId, Deadline deadline, PointTarget? target)
+    {
+        var to = Mouse.FinitePoint(x, y);
+        var (drag, from) = Mouse.Snapshot(holder);
+        var points = Mouse.Waypoints(from, to, steps, drag is not null);
+        Guarded(inputId, deadline, () => Input.MouseMove(
+            points,
+            from,
+            drag,
+            (px, py) =>
+            {
+                Go("mouse move");
+                if (target is null) return;
+                if (drag is not null) AppOnPoint(target, px, py);
+                else WindowOnPoint(target, px, py);
+            },
+            // The tracker is held across the last cancel check, the drag check, the post, and the last point, so a
+            // timed-out drag waypoint cannot post after `mouseUp`.
+            (point, post) => Mouse.WithTracker(tracker =>
+            {
+                Go("mouse move");
+                if (drag is not null && tracker.ActiveDrag(holder) != drag) throw Failure.Refused(Codes.ActionFailed, "the held mouse button was released while dragging");
+                post();
+                tracker.SetLastPoint(holder, point);
+                return true;
+            })));
+    }
+
+    /// <summary>Presses a button down at a point without releasing it, and records it under <paramref name="holder"/>.</summary>
+    internal static void MouseDown(double x, double y, string button, uint holder, uint? inputId, Deadline deadline, PointTarget? target)
+    {
+        var point = Mouse.FinitePoint(x, y);
+        var pressed = Mouse.ParseButton(button);
+        Failure AlreadyDown() => Failure.Refused(Codes.ActionFailed, $"the {Mouse.NameOf(pressed)} mouse button is already down; release it with screen.mouse.up() first");
+        if (Mouse.IsHeld(holder, pressed)) throw AlreadyDown();
+        Guarded(inputId, deadline, () =>
+        {
+            Go("mouse down");
+            // Every press checks the window and the sheet, so a second button cannot land on an overlay window.
+            if (target is not null) WindowTakesPoint(target, point.X, point.Y);
+            // The tracker is held across the last cancel check, the post, and the state change, so a concurrent release
+            // never finds it empty right before a timed-out press posts.
+            Mouse.WithTracker(tracker =>
+            {
+                if (tracker.IsHeld(holder, pressed)) throw AlreadyDown();
+                Go("mouse down");
+                var eventNumber = tracker.AllocEventNumber();
+                Input.PostMouseDown(point, pressed, eventNumber);
+                tracker.Press(holder, pressed, eventNumber, point);
+                return true;
+            });
+            Thread.Sleep(20);
+        });
+    }
+
+    /// <summary>Releases a button <paramref name="holder"/> has down at its last point; one it does not hold posts nothing.</summary>
+    internal static void MouseUp(string button, uint holder, uint? inputId, Deadline deadline)
+    {
+        var released = Mouse.ParseButton(button);
+        Guarded(inputId, deadline, () =>
+        {
+            var posted = Mouse.WithTracker(tracker =>
+            {
+                if (tracker.HeldButtonOf(holder, released) is not { } held) return false;
+                Go("mouse up");
+                var point = ReleasePoint(tracker.LastPoint(holder));
+                Input.PostMouseUp(point, held);
+                tracker.ReleaseOne(holder, released, point);
+                return true;
+            });
+            if (posted) Thread.Sleep(20);
+        });
+    }
+
+    /// <summary>Releases every button <paramref name="holder"/> has down, newest first, and forgets its pointer state.</summary>
+    internal static int ReleasePointer(uint holder)
+    {
+        var released = Mouse.WithTracker(tracker =>
+        {
+            var (held, last) = tracker.HeldAll(holder);
+            if (held.Count > 0)
+            {
+                var point = ReleasePoint(last);
+                foreach (var item in held)
+                {
+                    Input.PostMouseUp(point, item);
+                    tracker.ReleaseOne(holder, item.Button, point);
+                }
+            }
+
+            tracker.ClearHolder(holder);
+            return held.Count;
+        });
+        if (released > 0) Thread.Sleep(20);
+        return released;
+    }
+
+    /// <summary>Where a held button is released: the holder's last point, else where the pointer is now.</summary>
+    private static (double X, double Y) ReleasePoint((double X, double Y)? last) =>
+        last ?? Input.CurrentCursorPoint() ?? throw Failure.Refused(Codes.ActionFailed, "could not read the pointer location to release the mouse button");
 }

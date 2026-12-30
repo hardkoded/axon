@@ -10,7 +10,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 11.0.x
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      # On a Mac, so the tests that call the accessibility API run too.
+      - run: dotnet test tests/Makomatic.Tests --nologo
       - run: dotnet format src/Makomatic.Node/Makomatic.Node.csproj --verify-no-changes
       - run: dotnet format src/Makomatic.Cli/Makomatic.Cli.csproj --verify-no-changes
       - run: ./build.sh
@@ -37,6 +41,7 @@ jobs:
             11.0.x
       - run: dotnet format src/Makomatic/Makomatic.csproj --verify-no-changes
       - run: dotnet format tests/Makomatic.Smoke/Makomatic.Smoke.csproj --verify-no-changes
+      - run: dotnet format tests/Makomatic.Tests/Makomatic.Tests.csproj --verify-no-changes
       - run: dotnet build src/Makomatic/Makomatic.csproj -c Release --nologo
       - run: dotnet pack src/Makomatic/Makomatic.csproj -c Release -o artifacts --nologo
       - name: Check that the driver refuses to start off macOS

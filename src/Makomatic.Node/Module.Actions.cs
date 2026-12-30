@@ -17,6 +17,10 @@ internal static unsafe partial class Module
         Napi.Async(env, exports, state, "focusWindow", FocusWindow);
         Napi.Async(env, exports, state, "closeWindow", CloseWindow);
         Napi.Async(env, exports, state, "pointer", PointerAt);
+        Napi.Async(env, exports, state, "mouseMove", MouseMove);
+        Napi.Async(env, exports, state, "mouseDown", MouseDown);
+        Napi.Async(env, exports, state, "mouseUp", MouseUp);
+        Napi.Async(env, exports, state, "releasePointer", ReleasePointer);
     }
 
     private static void Empty(Utf8JsonWriter data)
@@ -189,22 +193,79 @@ internal static unsafe partial class Module
             Given(arguments.Arg(3)) ? arguments.Arg(3).GetUInt32() : (uint?)null,
             // No budget given: the call sends at once, as before `timeoutMs` was passed.
             arguments.Deadline(Given(arguments.Arg(4)) ? arguments.Arg(4).GetDouble() : DefaultTimeoutMs),
-            Given(arguments.Arg(5))
-                ? (
-                    Pid: arguments.Arg(5).GetProperty("pid"u8).GetInt32(),
-                    WindowId: Text(arguments.Arg(5).GetProperty("windowId"u8)),
-                    Sheet: arguments.Arg(5).GetProperty("sheet"u8).GetBoolean(),
-                    SheetId: Optional(arguments.Arg(5), "sheetId"u8) is { } key ? Text(key) : null,
-                    Content: Optional(arguments.Arg(5), "content"u8)?.GetBoolean() ?? false)
-                : ((int Pid, string WindowId, bool Sheet, string? SheetId, bool Content)?)null));
-        PointTarget? point = null;
-        if (target is { } given)
-        {
-            var sheet = !given.Sheet ? Sheet.None : given.SheetId is { } key ? Sheet.Named(key) : Sheet.Unnamed;
-            point = new PointTarget(given.Pid, Windows.ParseId(given.WindowId), sheet, given.Content);
-        }
-
-        Actions.PointerAt(x, y, kind, inputId, deadline, point);
+            Given(arguments.Arg(5)) ? ParsePointerTarget(arguments.Arg(5)) : null));
+        Actions.PointerAt(x, y, kind, inputId, deadline, target);
         Empty(data);
+    }
+
+    /// <summary>A <c>PointerTarget</c> object. Read it inside <c>Arguments</c>, which refuses a missing or mistyped field.</summary>
+    private static PointTarget ParsePointerTarget(JsonElement target)
+    {
+        var sheetKey = Optional(target, "sheetId"u8) is { } key ? Text(key) : null;
+        var sheet = !target.GetProperty("sheet"u8).GetBoolean() ? Sheet.None : sheetKey is not null ? Sheet.Named(sheetKey) : Sheet.Unnamed;
+        return new PointTarget(
+            target.GetProperty("pid"u8).GetInt32(),
+            Windows.ParseId(Text(target.GetProperty("windowId"u8))),
+            sheet,
+            Optional(target, "content"u8)?.GetBoolean() ?? false);
+    }
+
+    /// <summary>
+    /// Moves the real pointer to <c>(x, y)</c>, sending drag events while <c>pointerHolder</c> has a button down, in
+    /// <c>steps</c> events when given.
+    /// </summary>
+    private static void MouseMove(in Call call, Utf8JsonWriter data)
+    {
+        var asked = call.Asked;
+        var (x, y, steps, holder, inputId, deadline, target) = Arguments(call.Arg(0), options => (
+            options.GetProperty("x"u8).GetDouble(),
+            options.GetProperty("y"u8).GetDouble(),
+            // The range is Mouse.Waypoints' to refuse, by name; a count past int is past it too.
+            Optional(options, "steps"u8) is { } count ? (int)Math.Min(count.GetUInt32(), int.MaxValue) : (int?)null,
+            options.GetProperty("pointerHolder"u8).GetUInt32(),
+            Optional(options, "inputId"u8)?.GetUInt32(),
+            Deadline.After(asked, options.GetProperty("timeoutMs"u8).GetDouble()),
+            Optional(options, "target"u8) is { } given ? ParsePointerTarget(given) : null));
+        Actions.MouseMove(x, y, steps, holder, inputId, deadline, target);
+        Empty(data);
+    }
+
+    /// <summary>Presses <c>button</c> down at <c>(x, y)</c> without releasing it, for <c>pointerHolder</c>.</summary>
+    private static void MouseDown(in Call call, Utf8JsonWriter data)
+    {
+        var asked = call.Asked;
+        var (x, y, button, holder, inputId, deadline, target) = Arguments(call.Arg(0), options => (
+            options.GetProperty("x"u8).GetDouble(),
+            options.GetProperty("y"u8).GetDouble(),
+            Text(options.GetProperty("button"u8)),
+            options.GetProperty("pointerHolder"u8).GetUInt32(),
+            Optional(options, "inputId"u8)?.GetUInt32(),
+            Deadline.After(asked, options.GetProperty("timeoutMs"u8).GetDouble()),
+            Optional(options, "target"u8) is { } given ? ParsePointerTarget(given) : null));
+        Actions.MouseDown(x, y, button, holder, inputId, deadline, target);
+        Empty(data);
+    }
+
+    /// <summary>Releases <c>button</c> held by <c>pointerHolder</c> at its last point; one it does not hold sends nothing.</summary>
+    private static void MouseUp(in Call call, Utf8JsonWriter data)
+    {
+        var asked = call.Asked;
+        var (button, holder, inputId, deadline) = Arguments(call.Arg(0), options => (
+            Text(options.GetProperty("button"u8)),
+            options.GetProperty("pointerHolder"u8).GetUInt32(),
+            Optional(options, "inputId"u8)?.GetUInt32(),
+            Deadline.After(asked, options.GetProperty("timeoutMs"u8).GetDouble())));
+        Actions.MouseUp(button, holder, inputId, deadline);
+        Empty(data);
+    }
+
+    /// <summary>Releases every button <c>holder</c> still has down, and answers how many.</summary>
+    private static void ReleasePointer(in Call call, Utf8JsonWriter data)
+    {
+        var holder = Arguments(call.Arg(0), static holder => holder.GetUInt32());
+        var released = Actions.ReleasePointer(holder);
+        data.WriteStartObject();
+        data.WriteNumber("released"u8, released);
+        data.WriteEndObject();
     }
 }

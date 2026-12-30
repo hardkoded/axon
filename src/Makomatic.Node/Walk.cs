@@ -42,6 +42,15 @@ internal sealed class Walk(SnapshotRequest request, Home home)
     /// <summary>The window's own title-bar buttons, as it names them; null when it names none.</summary>
     public List<Element>? Chrome { get; init; }
 
+    /// <summary>A test's stand-in for the error a node's read answers with, so a walk can take a failed read without an app.</summary>
+    internal int? Failed { get; set; }
+
+    /// <summary>Whether everything read so far was read whole.</summary>
+    internal bool Complete => complete;
+
+    /// <summary>Whether the window itself could not be read.</summary>
+    internal bool RootUnread => rootUnread;
+
     /// <summary>The band of the screen, top to bottom, the window's title-bar buttons sit in.</summary>
     public (double Top, double Bottom)? TitleBar { get; init; }
 
@@ -142,6 +151,22 @@ internal sealed class Walk(SnapshotRequest request, Home home)
     private static bool Offscreen(bool root, string role, Rect? bounds, Rect? clip) =>
         !root && !Snapshot.Floats(role) && bounds is { } frame && clip is { } shown && Snapshot.Outside(frame, shown);
 
+    /// <summary>A node's read. A test sets <see cref="Failed"/> to make it answer with an AX error without asking an app.</summary>
+    private NodeRead ReadNode(AxNode element) => Failed is { } error ? new NodeRead { Error = error } : element.Read();
+
+    /// <summary>
+    /// Only a closed window has no tree. Any other error leaves the window unread, so it cannot prove absence: it is a
+    /// bare window of an incomplete snapshot.
+    /// </summary>
+    private NodeRead? FailedRoot(int error)
+    {
+        // The window closed after it was found: no tree, rather than an empty one that reads as complete.
+        if (error == Ax.InvalidElement) return null;
+        Lose();
+        rootUnread = true;
+        return NodeRead.BareWindow();
+    }
+
     /// <summary>Reads one node and the levels under it; null for a node an interactive read leaves out, or one that is gone.</summary>
     public RawNode? Node(AxNode element, int level, bool root, Rect? clip)
     {
@@ -152,7 +177,7 @@ internal sealed class Walk(SnapshotRequest request, Home home)
         }
 
         nodes++;
-        var read = element.Read();
+        var read = ReadNode(element);
         var bare = false;
         if (read.Error != Ax.Success)
         {
@@ -164,15 +189,8 @@ internal sealed class Walk(SnapshotRequest request, Home home)
                 return null;
             }
 
-            // The window closed after it was found: no tree, rather than an empty one that reads as complete.
-            if (read.Error == Ax.InvalidElement) return null;
-            if (read.Error == Ax.CannotComplete)
-            {
-                Lose();
-                rootUnread = true;
-            }
-
-            read = NodeRead.BareWindow();
+            if (FailedRoot(read.Error) is not { } window) return null;
+            read = window;
             bare = true;
         }
 

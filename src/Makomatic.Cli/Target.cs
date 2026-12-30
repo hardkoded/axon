@@ -51,7 +51,7 @@ internal static partial class Target
         if (matches.Count == 0)
         {
             if (snapshot.TimedOut) throw Failure.TimedOut($"reading the window to find {target}");
-            if (snapshot.RootUnread) throw Failure.Refused(Codes.AppUnresponsive, $"the app did not answer while its window was read to find {target}");
+            if (snapshot.RootUnread) throw Failure.Refused(Codes.AppUnresponsive, $"the window could not be read to find {target}");
             var cut = snapshot.Truncated ? " in the part of the window that was read (it is too large to read whole)" : "";
             throw Failure.Refused(Codes.ElementNotFound, $"no element matches {target}{cut}; run `makomatic snapshot` to see what the window shows");
         }

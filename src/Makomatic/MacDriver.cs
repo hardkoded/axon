@@ -346,16 +346,71 @@ public sealed class MacDriver
         var deadline = Driver.Deadline.In(timeoutMs ?? DefaultTimeoutMs);
         return Blocking(() =>
         {
-            Driver.PointTarget? point = null;
-            if (target is not null)
-            {
-                var sheet = !target.Sheet ? Driver.Sheet.None : target.SheetId is { } key ? Driver.Sheet.Named(key) : Driver.Sheet.Unnamed;
-                point = new Driver.PointTarget(target.Pid, Driver.Windows.ParseId(target.WindowId), sheet, target.Content ?? false);
-            }
-
-            Driver.Actions.PointerAt(x, y, Required(kind), inputId, deadline, point);
+            Driver.Actions.PointerAt(x, y, Required(kind), inputId, deadline, ParsePointerTarget(target));
             return Nothing.Value;
         });
+    }
+
+    /// <summary>
+    /// Moves the user's pointer to a point on screen, sending drag events while the request's
+    /// <see cref="MouseMoveRequest.PointerHolder"/> has a button down. With a <see cref="MouseMoveRequest.Target"/>, it
+    /// stops once another window or app is on top at the point; while dragging, once another app is.
+    /// </summary>
+    /// <param name="request">Where to, in how many steps, and for whom.</param>
+    /// <returns>Nothing, once the pointer is there.</returns>
+    public Task<Envelope<Nothing>> MouseMoveAsync(MouseMoveRequest request)
+    {
+        if (request is null) return Missing<Nothing>();
+        var deadline = Driver.Deadline.In(request.TimeoutMs);
+        return Blocking(() =>
+        {
+            Driver.Actions.MouseMove(request.X, request.Y, request.Steps, request.PointerHolder, request.InputId, deadline, ParsePointerTarget(request.Target));
+            return Nothing.Value;
+        });
+    }
+
+    /// <summary>
+    /// Presses a mouse button down at a point on screen and leaves it down, until <see cref="MouseUpAsync"/> or
+    /// <see cref="ReleasePointerAsync"/> releases it.
+    /// </summary>
+    /// <param name="request">Where, which button, and for whom.</param>
+    /// <returns>Nothing, once the button is down.</returns>
+    public Task<Envelope<Nothing>> MouseDownAsync(MouseDownRequest request)
+    {
+        if (request is null) return Missing<Nothing>();
+        var deadline = Driver.Deadline.In(request.TimeoutMs);
+        return Blocking(() =>
+        {
+            Driver.Actions.MouseDown(request.X, request.Y, Required(request.Button), request.PointerHolder, request.InputId, deadline, ParsePointerTarget(request.Target));
+            return Nothing.Value;
+        });
+    }
+
+    /// <summary>Releases a button the holder has down, at its last point. A button it does not hold sends nothing.</summary>
+    /// <param name="request">Which button, and whose.</param>
+    /// <returns>Nothing, once the button is up.</returns>
+    public Task<Envelope<Nothing>> MouseUpAsync(MouseUpRequest request)
+    {
+        if (request is null) return Missing<Nothing>();
+        var deadline = Driver.Deadline.In(request.TimeoutMs);
+        return Blocking(() =>
+        {
+            Driver.Actions.MouseUp(Required(request.Button), request.PointerHolder, request.InputId, deadline);
+            return Nothing.Value;
+        });
+    }
+
+    /// <summary>Releases every button <paramref name="holder"/> still has down, so the user's mouse button never stays stuck.</summary>
+    /// <param name="holder">The <see cref="MouseDownRequest.PointerHolder"/> the presses were given.</param>
+    /// <returns>How many buttons were released.</returns>
+    public Task<Envelope<ReleasedPointer>> ReleasePointerAsync(uint holder) =>
+        Blocking(() => new ReleasedPointer(Driver.Actions.ReleasePointer(holder)));
+
+    private static Driver.PointTarget? ParsePointerTarget(PointerTarget? target)
+    {
+        if (target is null) return null;
+        var sheet = !target.Sheet ? Driver.Sheet.None : target.SheetId is { } key ? Driver.Sheet.Named(key) : Driver.Sheet.Unnamed;
+        return new Driver.PointTarget(target.Pid, Driver.Windows.ParseId(target.WindowId), sheet, target.Content ?? false);
     }
 
     /// <summary>Captures a window into a PNG file. It needs the Screen Recording permission.</summary>
