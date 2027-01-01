@@ -65,7 +65,7 @@ internal sealed class NodeRead
     public int ChildrenError;
     public Element[]? Children;
 
-    public bool Secure => Subrole == "AXSecureTextField" || AxRole == "AXSecureTextField";
+    public bool Secure => Roles.IsSecureField(AxRole, Subrole);
 
     /// <summary>What an unread window stands in as.</summary>
     public static NodeRead BareWindow() => new() { Role = "window", AxRole = "AXWindow" };
@@ -302,7 +302,8 @@ internal sealed unsafe class AxNode(Element element, bool withChildren)
 
         bool Has(Acts action) => (names & action) != 0;
         var found = new List<string>(6);
-        if (Has(Internal.Acts.Press) || Has(Internal.Acts.Open) || Has(Internal.Acts.Confirm) || (role is "row" or "cell" or "treeitem" or "option" or "tab" && Can(Sets.Selected, ref lost)))
+        var showsMenu = Snapshot.OpensMenuOnClick(attributes.AxRole) && Has(Internal.Acts.ShowMenu);
+        if (Has(Internal.Acts.Press) || Has(Internal.Acts.Open) || Has(Internal.Acts.Confirm) || showsMenu || (role is "row" or "cell" or "treeitem" or "option" or "tab" && Can(Sets.Selected, ref lost)))
         {
             found.Add("Click");
             if (Roles.Toggleable(role)) found.Add("Toggle");
@@ -336,11 +337,11 @@ internal sealed unsafe class AxNode(Element element, bool withChildren)
         // A stepper steps toward a number only when it shows one.
         var steps = (Has(Internal.Acts.Increment) || Has(Internal.Acts.Decrement)) && attributes.Value.Kind == AxKind.Number;
         if (steps || valueSettable) found.Add("SetValue");
-        if ((role == "combobox" && (valueSettable || attributes.AxRole == "AXPopUpButton")) || Roles.Collection(role)) found.Add("Select");
+        if (role == "combobox" || Roles.Collection(role)) found.Add("Select");
         if ((Roles.Interactive(role) || Roles.Collection(role)) && Can(Sets.Focused, ref lost)) found.Add("SetFocus");
         // An AppKit password field takes keystrokes but restricts AXSelectedText: a value it lets be set says it takes text.
         if (Roles.TakesText(role) && ((attributes.Secure && valueSettable) || Can(Sets.SelectedText, ref lost))) found.Add("TypeText");
-        if (Roles.Expandable(role) && (Has(Internal.Acts.Press) || Can(Sets.Expanded, ref lost) || Can(Sets.Disclosing, ref lost)))
+        if (Roles.Expandable(role) && (Has(Internal.Acts.Press) || showsMenu || Can(Sets.Expanded, ref lost) || Can(Sets.Disclosing, ref lost)))
         {
             found.Add("Expand");
             found.Add("Collapse");

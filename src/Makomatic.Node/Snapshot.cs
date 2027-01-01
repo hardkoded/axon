@@ -141,7 +141,7 @@ internal enum Placement
 /// One window's accessibility tree, read into the raw snapshot shape <c>nodes.ts</c> projects: a node per element, a
 /// ref for every control, and the tree cut where the depth limit, the node budget, or the deadline stops it.
 /// </summary>
-internal static class Snapshot
+internal static partial class Snapshot
 {
     /// <summary>The most nodes one snapshot reads; a window with more is read in part (<c>truncated</c>).</summary>
     public const int MaxNodes = 8_000;
@@ -426,7 +426,18 @@ internal static class Snapshot
         walk.Focus(focusError == Ax.Success ? focused : null, focusError == Ax.CannotComplete);
         RawNode? tree;
         using (Profile.Time("walk")) tree = walk.Node(root, 1, true, bounds);
-        if (tree is not null) walk.Fill(tree);
+        if (tree is not null)
+        {
+            var expandedOrigins = new List<Element>();
+            // Some AppKit/SwiftUI toolbar popup menus attach outside AXWindow's own AXChildren while open on screen.
+            if (request.MaxDepth > 1 && !HasMenu(tree) && !walk.OutOfTime()) AppendDetachedMenus(walk, request, id, window, bounds, tree, expandedOrigins);
+            walk.Fill(tree);
+            foreach (var control in expandedOrigins)
+            {
+                if (walk.RefIdOf(control) is { } reference) MarkExpandedByRef(tree, reference);
+            }
+        }
+
         walk.Stop();
         StillTrusted("the window");
         if (tree is null) throw Failure.Refused(Codes.WindowNotFound, $"window {id} could not be read");

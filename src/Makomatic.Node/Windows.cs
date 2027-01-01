@@ -437,8 +437,101 @@ internal static unsafe partial class Windows
         && inner.Y >= outer.Y
         && inner.Y + inner.Height <= outer.Y + Math.Min(outer.Height, TitleBarPoints);
 
+    /// <summary>One on-screen menu-layer window of a process: its window server id and bounds.</summary>
+    internal readonly record struct MenuWindow(uint Id, Rect? Bounds);
+
+    /// <summary>What the driver knows of who opened each process's menus. Guarded by itself.</summary>
+    private static readonly Dictionary<int, PopupOwnership> PopupOwners = new();
+
+    /// <summary>
+    /// Records that the driver is about to send an input to window <paramref name="window"/> of <paramref name="pid"/>
+    /// (optionally on <paramref name="control"/>), so any new menu-layer window that opens immediately after can be
+    /// tied to them for the menu's lifetime.
+    /// </summary>
+    public static void RecordWindowAction(int pid, uint window, Element? control)
+    {
+        var open = MenuWindowsIn(pid, ServerWindows(pid)).ConvertAll(menu => menu.Id);
+        lock (PopupOwners)
+        {
+            if (!PopupOwners.TryGetValue(pid, out var ownership)) PopupOwners[pid] = ownership = new PopupOwnership();
+            ownership.RecordAction(window, control, open, Environment.TickCount64);
+        }
+    }
+
+    /// <summary>
+    /// Binds any newly opened on-screen menu-layer windows of <paramref name="pid"/> to the most recent recorded window
+    /// action now, so the binding lasts for the menu's lifetime even if the first later snapshot arrives after
+    /// <see cref="PopupOwnership.ActionWindow"/>.
+    /// </summary>
+    public static void BindOpenMenus(int pid)
+    {
+        var open = MenuWindowsIn(pid, ServerWindows(pid)).ConvertAll(menu => menu.Id);
+        lock (PopupOwners)
+        {
+            if (PopupOwners.TryGetValue(pid, out var ownership)) ownership.Bind(open, Environment.TickCount64);
+        }
+    }
+
+    /// <summary>Drops cached popup ownership state for a process that quit.</summary>
+    public static void ForgetProcess(int pid)
+    {
+        lock (PopupOwners) PopupOwners.Remove(pid);
+    }
+
+    /// <summary>
+    /// The driver-recorded owning regular window ids and originating controls for the on-screen menu-layer windows
+    /// <paramref name="current"/> of <paramref name="pid"/>.
+    /// </summary>
+    public static Dictionary<uint, (uint Window, Element? Control)> ResolveMenuOwners(int pid, List<uint> current)
+    {
+        lock (PopupOwners)
+        {
+            if (current.Count == 0)
+            {
+                if (PopupOwners.TryGetValue(pid, out var known)) known.Clear();
+                return new();
+            }
+
+            if (!PopupOwners.TryGetValue(pid, out var ownership)) PopupOwners[pid] = ownership = new PopupOwnership();
+            return ownership.Resolve(current, Environment.TickCount64);
+        }
+    }
+
     /// <summary>How many menus <paramref name="pid"/> has open on screen: windows at the menu level.</summary>
-    public static int OpenMenus(int pid) => ServerWindows(pid).Count(window => window.Layer == MenuLayer && window.Onscreen);
+    public static int OpenMenus(int pid) => MenuWindowsIn(pid, ServerWindows(pid)).Count;
+
+    /// <summary>
+    /// Every on-screen menu-layer window of <paramref name="pid"/> along with the bounds of its on-screen non-menu
+    /// windows, read from one window server list so detached popup menus can be discovered and attributed to their
+    /// owning window.
+    /// </summary>
+    public static (List<MenuWindow> Menus, List<(uint Id, Rect Bounds)> Regular) MenuWindowsAndRegular(int pid)
+    {
+        var all = ServerWindows(pid);
+        return (MenuWindowsIn(pid, all), RegularWindowBoundsIn(pid, all));
+    }
+
+    internal static List<MenuWindow> MenuWindowsIn(int pid, List<ServerWindow> all)
+    {
+        var menus = new List<MenuWindow>();
+        foreach (var window in all)
+        {
+            if (window.Pid == pid && window.Layer == MenuLayer && window.Onscreen) menus.Add(new MenuWindow(window.Id, window.Bounds));
+        }
+
+        return menus;
+    }
+
+    internal static List<(uint Id, Rect Bounds)> RegularWindowBoundsIn(int pid, List<ServerWindow> all)
+    {
+        var regular = new List<(uint, Rect)>();
+        foreach (var window in all)
+        {
+            if (window.Pid == pid && window.Layer != MenuLayer && window.Onscreen && window.Bounds is { } bounds) regular.Add((window.Id, bounds));
+        }
+
+        return regular;
+    }
 
     /// <summary>Whether <paramref name="pid"/> (or its optional <c>MenuBarAgent</c> host) has any menu open on screen.</summary>
     public static bool HasOpenMenu(int pid, int? hostPid) =>

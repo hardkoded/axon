@@ -78,6 +78,9 @@ internal static class Roles
         ["AXToolTip"] = "tooltip",
     };
 
+    /// <summary>Whether an element is a secure text field whose <c>AXValue</c> must never be read into snapshots or option lists.</summary>
+    public static bool IsSecureField(string axRole, string? subrole) => axRole == "AXSecureTextField" || subrole == "AXSecureTextField";
+
     /// <summary>Subroles that decide the role whatever the AX role is.</summary>
     private static readonly Dictionary<string, string> BySubrole = new()
     {

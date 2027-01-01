@@ -107,7 +107,11 @@ dash: `makomatic type Notes -- -5`.
 A command that succeeds prints one line (`clicked button "Save"`) and exits 0. It does not print the new state.
 
 To learn the options of a pop-up, ask for one that cannot exist: `makomatic select <app> <target> "?"` fails without
-changing anything and lists them (`its options are: "Free", "Pro", "Team"`).
+changing anything and lists them (`the list has no option "?" (available: "Free", "Pro", "Team")`). It lists the
+first 20, each cut at 80 characters.
+
+`select` on a combo box picks one of its preset options, also on one you can type in. It never writes other text:
+for a value that is not in the list, use `set`.
 
 ## How to work with it
 

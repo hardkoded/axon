@@ -147,6 +147,7 @@ internal static partial class Actions
             Go("pointer");
             Aimed(AimAt(entry.Element, x, y, out var now), now, true, "after the move");
             Go("pointer");
+            RecordEntryAction(entry, entry.Element);
         });
     }
 
@@ -254,6 +255,7 @@ internal static partial class Actions
                 if (target is null || click != 1) return;
                 WindowTakesPoint(target, x, y);
                 Go("pointer");
+                Windows.RecordWindowAction(target.Pid, target.Window, null);
             });
         });
     }
