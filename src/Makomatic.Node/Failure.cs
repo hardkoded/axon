@@ -80,6 +80,9 @@ internal sealed class Failure(string code, string message, bool delivered) : Exc
 
     public static Failure TimedOut(string what) => Refused(Codes.Timeout, $"{what} ran out of time");
 
+    /// <summary>The same failure (code, delivery, details) saying something else.</summary>
+    public Failure WithMessage(string message) => new(Code, message, Delivered) { Details = Details };
+
     public Failure WithDetails(string json) { Details = json; return this; }
 
     /// <summary>The same failure, marked as one that may have reached the app.</summary>
