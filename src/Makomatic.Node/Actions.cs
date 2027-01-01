@@ -464,6 +464,105 @@ internal static partial class Actions
         AfterScroll(scrolled, () => ClickShown(entry, deadline));
     }
 
+    /// <summary>Whether an accessibility role names a menu or pop-up button whose primary click opens a menu.</summary>
+    internal static bool IsMenuButton(string axRole) => axRole is "AXPopUpButton" or "AXMenuButton";
+
+    /// <summary>
+    /// The primary AX action a click sends for <paramref name="axRole"/>, given the actions the element exposes. A menu
+    /// or pop-up button that only offers <c>AXShowMenu</c> opens its menu through <c>AXShowMenu</c>.
+    /// </summary>
+    internal static string? ClickAction(string axRole, string[] names)
+    {
+        foreach (var name in (ReadOnlySpan<string>)["AXPress", "AXOpen", "AXConfirm"])
+        {
+            if (names.Contains(name)) return name;
+        }
+
+        return IsMenuButton(axRole) && names.Contains("AXShowMenu") ? "AXShowMenu" : null;
+    }
+
+    /// <summary>
+    /// Whether any ancestor role up to the window is <c>AXWebArea</c>. Web controls with <c>aria-haspopup</c> map to
+    /// <c>AXPopUpButton</c>/<c>AXMenuButton</c> and expose <c>AXShowMenu</c> for their context menu, never for opening
+    /// a web dropdown.
+    /// </summary>
+    internal static bool HasWebAreaAncestor(Func<string?> nextParentRole)
+    {
+        for (var step = 0; step < 64; step++)
+        {
+            var role = nextParentRole();
+            if (role is "AXWebArea") return true;
+            if (role is null or "AXWindow" or "AXApplication") return false;
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether <paramref name="element"/> sits inside an <c>AXWebArea</c>.</summary>
+    private static bool InWebArea(Element element)
+    {
+        var cursor = element.ElementOf("AXParent");
+        return HasWebAreaAncestor(() =>
+        {
+            if (cursor is not { } parent) return null;
+            cursor = parent.ElementOf("AXParent");
+            return parent.Text("AXRole") ?? "";
+        });
+    }
+
+    /// <summary>Whether <paramref name="element"/> exposes an open <c>AXMenu</c> or <c>AXPopover</c> child, or reports <c>AXExpanded</c>.</summary>
+    private static bool ShowsPopupChild(Element element) =>
+        element.Boolean("AXExpanded") == true
+        || (element.Elements("AXChildren", 32, out var children) == Ax.Success && Array.Exists(children, child => child.Text("AXRole") is "AXMenu" or "AXPopover"));
+
+    /// <summary>
+    /// Whether a click on <paramref name="axRole"/> that sent <paramref name="primary"/> without opening a menu should
+    /// fall back to <c>AXShowMenu</c>. Only native (non-<c>AXWebArea</c>) menu/pop-up buttons that were closed beforehand
+    /// and also expose <c>AXShowMenu</c> fall back: ordinary toolbar <c>AXButton</c>s expose it for toolbar
+    /// customization, and web <c>aria-haspopup</c> buttons expose it for their context menu.
+    /// </summary>
+    internal static bool ShouldFallbackToShowMenu(string axRole, string primary, string[] names, bool alreadyOpen, bool inWebArea) =>
+        IsMenuButton(axRole) && primary != "AXShowMenu" && !alreadyOpen && !inWebArea && names.Contains("AXShowMenu");
+
+    /// <summary>
+    /// Resolves the <c>AXShowMenu</c> fallback after <c>AXPress</c> acknowledged a menu-button click without opening a
+    /// menu. If <c>AXShowMenu</c> failed and no menu opened, fails unconfirmed since <c>AXPress</c> already ran.
+    /// </summary>
+    internal static void FallbackShowMenuOutcome(Action showMenu, Func<bool> menuShown)
+    {
+        try
+        {
+            showMenu();
+        }
+        catch (Failure failure)
+        {
+            if (!menuShown()) throw failure.AsDelivered();
+        }
+    }
+
+    /// <summary><see cref="Go"/> as an answer rather than a failure: whether input may still be sent.</summary>
+    private static bool MayGo(string what)
+    {
+        try
+        {
+            Go(what);
+            return true;
+        }
+        catch (Failure)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Records that <paramref name="entry"/>'s window (if any) is about to receive input, optionally on
+    /// <paramref name="control"/>, so any detached popup menu opened by that input is attributed to it.
+    /// </summary>
+    private static void RecordEntryAction(RefEntry entry, Element? control)
+    {
+        if (!entry.Home.StatusItems) Windows.RecordWindowAction(entry.Pid, entry.Home.Window, control);
+    }
+
     /// <summary><see cref="Click"/> on an element that shows.</summary>
     private static void ClickShown(RefEntry entry, Deadline deadline)
     {
@@ -473,7 +572,7 @@ internal static partial class Actions
         // action choice below would send in its place, leaving the keyboard in the field before.
         if (role == "textfield" && Settable(element, "AXFocused", "click"))
         {
-            Focus(element, deadline);
+            Focus(entry, deadline);
             return;
         }
 
@@ -485,18 +584,14 @@ internal static partial class Actions
         }
 
         var names = ActionNames(element, "click");
-        string? action = null;
-        foreach (var name in (ReadOnlySpan<string>)["AXPress", "AXOpen", "AXConfirm"])
+        if (ClickAction(axRole, names) is { } action)
         {
-            if (!names.Contains(name)) continue;
-            action = name;
-            break;
-        }
-
-        if (action is not null)
-        {
+            var opensMenu = IsMenuButton(axRole);
             // Only a press that opens a menu waits for it, so only it counts the open menus, a read of every window there is.
-            int? before = axRole is "AXPopUpButton" or "AXMenuButton" ? Windows.OpenMenus(entry.Pid) : null;
+            var alreadyOpen = opensMenu && ((CurrentMenu(element, out var open0) == Ax.Success && open0 is not null) || ShowsPopupChild(element));
+            var allowFallback = ShouldFallbackToShowMenu(axRole, action, names, alreadyOpen, false) && !InWebArea(element);
+            int? before = opensMenu ? Windows.OpenMenus(entry.Pid) : null;
+            int? beforeRegular = allowFallback ? Windows.MenuWindowsAndRegular(entry.Pid).Regular.Count : null;
             // A press on an item of a status menu changes what is open: it closes the menu, or shows the item's submenu.
             // Hosted status items (MenuBarAgent) draw their menu window under the host's PID, not the target app's.
             (int Pid, int Open)? pickedFrom = null;
@@ -507,8 +602,31 @@ internal static partial class Actions
                 if (open > 0) pickedFrom = (pid, open);
             }
 
+            Go("click");
+            RecordEntryAction(entry, element);
             Perform(element, action, "click");
-            if (before is { } count) Shown(entry.Pid, count, deadline);
+            if (before is { } count)
+            {
+                if (!allowFallback)
+                {
+                    Shown(entry.Pid, element, count, deadline);
+                }
+                else
+                {
+                    bool Opened() =>
+                        IsShown(entry.Pid, element, count)
+                        || ShowsPopupChild(element)
+                        || Windows.MenuWindowsAndRegular(entry.Pid).Regular.Count > beforeRegular;
+
+                    if (!Until(Deadline.Earlier(deadline, Deadline.In(MenuFallbackWait)), Opened) && MayGo("click") && !Opened())
+                    {
+                        FallbackShowMenuOutcome(() => Perform(element, "AXShowMenu", "click"), () => IsShown(entry.Pid, element, count));
+                        Shown(entry.Pid, element, count, deadline);
+                    }
+                }
+            }
+
+            if (!entry.Home.StatusItems) Windows.BindOpenMenus(entry.Pid);
             if (pickedFrom is { } picked) Settled(picked.Pid, picked.Open, deadline);
             return;
         }
@@ -528,12 +646,13 @@ internal static partial class Actions
         if (row is not null)
         {
             var list = row.ElementOf("AXParent");
-            if (ChooseRow(list, row, deadline, "the row did not become selected")) return;
+            if (ChooseRow(entry, list, row, deadline, "the row did not become selected")) return;
         }
 
         if (role is "cell" or "option" or "tab" && Settable(element, "AXSelected", "click"))
         {
             Go("select");
+            RecordEntryAction(entry, element);
             var written = element.SetBool("AXSelected", true);
             if (written != Ax.Success) throw WriteFailed(written, "select");
             if (Until(deadline, () => element.Boolean("AXSelected") == true)) return;
@@ -542,20 +661,22 @@ internal static partial class Actions
 
         if (Roles.TakesText(role) && Settable(element, "AXFocused", "click"))
         {
-            Focus(element, deadline);
+            Focus(entry, deadline);
             return;
         }
 
         throw Failure.Refused(Codes.ActionNotSupported, $"this {role} takes no click through accessibility");
     }
 
-    private static void Focus(Element element, Deadline deadline)
+    private static void Focus(RefEntry entry, Deadline deadline)
     {
+        var element = entry.Element;
         // A stall before the write is no proof the element lacks focus: nothing is sent, and a retry may get past it.
         var error = HoldsKeyboard(element, out var holds);
         if (error != Ax.Success) throw Unread(error, "focus");
         if (holds) return;
         Go("focus");
+        RecordEntryAction(entry, null);
         // A focus write that failed after the app took it (a focus handler that replaced the element) may have run its
         // handlers: only a refusal shows nothing was sent, as for `SetValue`.
         var written = element.SetBool("AXFocused", true);
@@ -646,13 +767,16 @@ internal static partial class Actions
                 }
 
                 var scrolled = Reveal(element, deadline, "right click");
+                AfterScroll(scrolled, () => Go("right click"));
                 var menuPid = element.Pid ?? entry.Pid;
                 var before = Windows.OpenMenus(menuPid);
+                RecordEntryAction(entry, element);
                 AfterScroll(scrolled, () => Perform(element, "AXShowMenu", "right click"));
-                Shown(menuPid, before, deadline);
+                Shown(menuPid, null, before, deadline);
+                if (!entry.Home.StatusItems) Windows.BindOpenMenus(entry.Pid);
                 break;
             case ActionKind.Focus:
-                Focus(element, deadline);
+                Focus(entry, deadline);
                 break;
             case ActionKind.Clear:
                 SetValue(element, "", deadline);
@@ -754,6 +878,7 @@ internal static partial class Actions
             // comes between the last check on the app and the key.
             beforeSend();
             Go("press");
+            Windows.RecordWindowAction(pid, window, null);
             try
             {
                 Input.Press(parsed, route);

@@ -90,7 +90,11 @@ public sealed class MacDriver
 
     /// <summary>Drops the refs of a process that quit.</summary>
     /// <param name="pid">The process.</param>
-    public void ForgetProcess(int pid) => Driver.Refs.ForgetProcess(pid);
+    public void ForgetProcess(int pid)
+    {
+        Driver.Refs.ForgetProcess(pid);
+        Driver.Windows.ForgetProcess(pid);
+    }
 
     /// <summary>Starts a new instance of an app, and finds the process it started.</summary>
     /// <param name="request">What to launch, and how.</param>

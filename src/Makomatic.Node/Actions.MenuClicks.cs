@@ -6,12 +6,26 @@ namespace Makomatic.Internal;
 /// </summary>
 internal static partial class Actions
 {
+    /// <summary>How long a press on a menu button waits for a menu before trying <c>AXShowMenu</c> as a fallback, in milliseconds.</summary>
+    private const double MenuFallbackWait = 500;
+
+    /// <summary>
+    /// Whether a menu opened by the action is visible now, either as a menu-layer window of <paramref name="pid"/> or as
+    /// an <c>AXMenu</c> child of <paramref name="element"/> (which covers XPC open/save panel menus owned by another
+    /// process).
+    /// </summary>
+    private static bool IsShown(int pid, Element? element, int before) =>
+        Windows.OpenMenus(pid) > before || (element is not null && CurrentMenu(element, out var menu) == Ax.Success && menu is not null);
+
+    /// <summary>Waits a moment for a menu an action opened to show, so the next read finds it; returns whether one showed.</summary>
+    private static bool ShownWithin(int pid, Element? element, int before, double wait, Deadline deadline) =>
+        Until(Deadline.Earlier(deadline, Deadline.In(wait)), () => IsShown(pid, element, before));
+
     /// <summary>
     /// Waits a moment for a menu an action opened to show, so the next read finds it; an action that opens none waits
     /// it out and is still done.
     /// </summary>
-    private static void Shown(int pid, int before, Deadline deadline) =>
-        Until(Deadline.Earlier(deadline, Deadline.In(MenuShowWait)), () => Windows.OpenMenus(pid) > before);
+    private static bool Shown(int pid, Element? element, int before, Deadline deadline) => ShownWithin(pid, element, before, MenuShowWait, deadline);
 
     /// <summary>
     /// Waits a moment for what a press on an item of a status menu does to the menus on screen,

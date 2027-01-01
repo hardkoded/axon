@@ -53,7 +53,13 @@ internal static unsafe partial class Module
 
     private static nint ForgetProcess(nint env, nint* argv, int argc)
     {
-        if (argc > 0) Refs.ForgetProcess((int)Napi.Double(env, argv[0]));
+        if (argc > 0)
+        {
+            var pid = (int)Napi.Double(env, argv[0]);
+            Refs.ForgetProcess(pid);
+            Windows.ForgetProcess(pid);
+        }
+
         return Napi.Undefined(env);
     }
 

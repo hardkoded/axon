@@ -113,20 +113,12 @@ internal static partial class Program
         output.Append(done).Append(' ').Append(Outline.Describe(node)).Append('\n');
     }
 
-    /// <summary>Chooses an option by its label; when there is none so labelled, the failure names the options there are.</summary>
+    /// <summary>Chooses an option by its label; when there is none so labelled, the driver's failure names the options there are.</summary>
     private static void Select(Arguments arguments, string option, StringBuilder output)
     {
         var deadline = Budget(arguments);
         var node = Locate(arguments, arguments.Operand(1, "an app and a target"), deadline);
-        Actions.OptionsSeen = null;
-        try
-        {
-            Actions.Act(node.RefId!, new ActionRequest(ActionKind.Select, option), null, deadline);
-        }
-        catch (Failure failure) when (failure.Code == Codes.ElementNotFound && Actions.OptionsSeen is { Count: > 0 } seen)
-        {
-            throw failure.WithMessage($"{failure.Message}; its options are: {string.Join(", ", seen.Select(Outline.Quote))}");
-        }
+        Actions.Act(node.RefId!, new ActionRequest(ActionKind.Select, option), null, deadline);
 
         output.Append("selected ").Append(Outline.Quote(option)).Append(" in ").Append(Outline.Describe(node)).Append('\n');
     }

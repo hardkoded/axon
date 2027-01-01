@@ -91,6 +91,43 @@ internal sealed class Walk(SnapshotRequest request, Home home)
         lost += reads;
     }
 
+    /// <summary>The element that holds the app's focus.</summary>
+    internal Element? Focused => focused;
+
+    /// <summary>Whether the deadline stopped the read.</summary>
+    internal bool TimedOut => timedOut;
+
+    /// <summary>
+    /// Records any stall or deadline expiry encountered while discovering detached open popup menus, even when
+    /// discovery returns no menus to walk.
+    /// </summary>
+    internal void RecordDetachedDiscovery(bool stalled, bool expired, RawNode tree)
+    {
+        if (stalled)
+        {
+            Lose();
+            tree.SubtreeTruncated = true;
+        }
+
+        if (expired || OutOfTime())
+        {
+            timedOut = true;
+            complete = false;
+            tree.SubtreeTruncated = true;
+        }
+    }
+
+    /// <summary>The ref id recorded for <paramref name="target"/> during this walk, if it was emitted as a node with a ref.</summary>
+    internal string? RefIdOf(Element target)
+    {
+        foreach (var (reference, entry) in refs)
+        {
+            if (entry.Element.Equals(target)) return reference;
+        }
+
+        return null;
+    }
+
     /// <summary>How many holes the read has so far.</summary>
     public int Holes => lost;
 
@@ -341,6 +378,7 @@ internal sealed class Walk(SnapshotRequest request, Home home)
             }
         }
 
+        if (Snapshot.OpensMenuOnClick(read.AxRole) && !states.Contains("expanded") && node.Children.Exists(child => child.Role == "menu")) states.Add("expanded");
         if (node.Name is null && Roles.NamedByContent(role)) node.Name = Snapshot.ContentName(content, contentFrom);
         if (Roles.Text(role) && node.Name is not null) content.Add(node.Name);
 

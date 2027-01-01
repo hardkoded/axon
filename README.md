@@ -43,7 +43,7 @@ makomatic set Form "#name" "Ada Lovelace"       # set a field's value
 makomatic type Form "hello" --into "textfield \"Notes\""
 makomatic check Form "Subscribe"                # or uncheck
 makomatic select Form "Plan" "Pro"              # choose an option of a pop-up, a list or a tab bar
-makomatic select Form "Plan" "?"                # fails, and lists the options there are
+makomatic select Form "Plan" "?"                # fails, and lists the first 20 options
 makomatic click Form 'button "Save"'            # --right, --double
 makomatic press Form cmd+z                      # a key or a shortcut
 makomatic menu Form                             # the menu bar, with every submenu

@@ -19,7 +19,7 @@ internal static partial class Actions
     private static void TypeText(RefEntry entry, string text, bool physical, Deadline deadline)
     {
         var window = WindowOf(entry, "typing");
-        new Typing(entry.Pid, window, entry.Element, physical, deadline).Send(text);
+        new Typing(entry.Pid, entry.Home.StatusItems ? null : entry.Home.Window, window, entry.Element, physical, deadline).Send(text);
     }
 
     /// <summary>
@@ -31,7 +31,7 @@ internal static partial class Actions
         // A call given up on before it began reads nothing either.
         Go("type");
         var window = Windows.Find(pid, windowId);
-        new Typing(pid, window, null, physical, deadline).Send(text);
+        new Typing(pid, windowId, window, null, physical, deadline).Send(text);
     });
 
     /// <summary>
@@ -63,7 +63,7 @@ internal static partial class Actions
         element.Attribute("AXNumberOfCharacters", out var count) == Ax.Success && count.Kind == AxKind.Number ? count.A : null;
 
     /// <summary>One run of typing into a window of an app: what the keys go to, and what was seen of the keys sent so far.</summary>
-    private sealed class Typing(int pid, Element window, Element? element, bool physical, Deadline deadline)
+    private sealed class Typing(int pid, uint? windowId, Element window, Element? element, bool physical, Deadline deadline)
     {
         /// <summary>
         /// The window that held the keyboard when typing began. When the read before the first key found none, it is
@@ -236,6 +236,12 @@ internal static partial class Actions
                         ? "another app came forward before typing began, so nothing was typed"
                         : "typing stopped: the window lost the keyboard to another window or app");
                 }
+            }
+
+            if (first && windowId is { } id)
+            {
+                Go("type");
+                Windows.RecordWindowAction(pid, id, null);
             }
 
             sentTo = (target, count);
